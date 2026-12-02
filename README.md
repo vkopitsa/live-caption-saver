@@ -125,6 +125,7 @@ icons/           Toolbar and store icons
 docs/screenshots/  Screenshots used in this README
 store/           Chrome Web Store listing text and 1280×800 store screenshots
 scripts/package.sh  Builds the upload zip into dist/
+scripts/promo-tile.sh  Renders the 440×280 store promo tile
 ```
 
 To build the zip for the Chrome Web Store:

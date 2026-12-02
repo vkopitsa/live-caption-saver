@@ -58,7 +58,7 @@ Open source (MIT): https://github.com/vkopitsa/live-caption-saver
   1. `store/screenshots/translation-answers.png`: captions, Chinese translation and AI answers
   2. `store/screenshots/templates.png`: AI instruction templates
   3. `store/screenshots/settings.png`: settings panel
-- Still to make: small promo tile 440×280 (optional but recommended).
+- Small promo tile 440×280: `store/promo/tile-440x280.png`. To change it, edit `store/promo/tile.html` and run `./scripts/promo-tile.sh` (needs Google Chrome).
 
 **Official URL / Homepage:** `https://github.com/vkopitsa/live-caption-saver`
 **Support URL:** `https://github.com/vkopitsa/live-caption-saver/issues`

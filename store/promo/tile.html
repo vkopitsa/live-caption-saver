@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<!-- Chrome Web Store small promo tile (440x280). Render with: ./scripts/promo-tile.sh -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 440px; height: 280px; overflow: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    color: #fff;
+    background:
+      radial-gradient(260px 200px at 0% 0%, #1a73e855, transparent 70%),
+      radial-gradient(220px 180px at 100% 100%, #d9302533, transparent 70%),
+      #121417;
+    display: flex; align-items: center; gap: 16px; padding: 0 18px 0 22px;
+  }
+  .left { flex: 1; min-width: 0; }
+  .icon { width: 52px; height: 52px; display: block; margin-bottom: 14px; }
+  h1 { font-size: 22px; line-height: 1.1; font-weight: 750; letter-spacing: -.3px; white-space: nowrap; }
+  .tag { margin-top: 8px; font-size: 14px; line-height: 1.35; color: #c9ced6; }
+  .chips { display: flex; gap: 5px; margin-top: 14px; }
+  .chip { font-size: 10.5px; font-weight: 600; padding: 3px 7px; border-radius: 10px; border: 1px solid #ffffff33; color: #e6e9ee; white-space: nowrap; }
+  .chip.on { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+
+  .card {
+    width: 158px; flex: none; padding: 10px 10px 8px; border-radius: 10px;
+    background: #1c1f24; border: 1px solid #ffffff1f; box-shadow: 0 10px 30px #0008;
+    font-size: 10.5px; line-height: 1.35;
+  }
+  .rec { display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 700; background: #d93025; padding: 2px 7px; border-radius: 5px; margin-bottom: 8px; }
+  .rec::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+  .line { margin-bottom: 6px; }
+  .line time { color: #8b929c; font-variant-numeric: tabular-nums; margin-right: 4px; font-size: 9.5px; }
+  .tr { margin-top: 2px; padding-left: 6px; border-left: 2px solid #1a73e8; color: #dfe3e8; }
+  .me { margin-top: 3px; padding-left: 6px; border-left: 2px solid #d93025; }
+  .me b { color: #ff6b5f; font-size: 9px; margin-right: 3px; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <svg class="icon" viewBox="0 0 128 128" aria-hidden="true">
+      <rect x="4" y="4" width="120" height="120" rx="26" fill="#1a73e8"/>
+      <rect x="24" y="48" width="64" height="11" rx="5.5" fill="#fff"/>
+      <rect x="24" y="72" width="44" height="11" rx="5.5" fill="#fff"/>
+      <circle cx="98" cy="30" r="18" fill="#ea4335" stroke="#1a73e8" stroke-width="5"/>
+    </svg>
+    <h1>Live Caption Saver</h1>
+    <p class="tag">Caption any tab.<br>Keep every line.</p>
+    <div class="chips">
+      <span class="chip on">On-device</span>
+      <span class="chip">Translate</span>
+      <span class="chip">Ask AI</span>
+    </div>
+  </div>
+
+  <div class="card" aria-hidden="true">
+    <span class="rec">Recording</span>
+    <div class="line"><time>00:13</time>What's your date of birth?
+      <div class="tr">¿Cuál es tu fecha de nacimiento?</div>
+      <div class="me"><b>Me</b>January 1st, 1990.</div>
+    </div>
+    <div class="line"><time>00:25</time>Could you spell the street name?
+      <div class="tr">¿Puede deletrear la calle?</div>
+    </div>
+  </div>
+</body>
+</html>
