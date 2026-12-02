@@ -19,7 +19,7 @@ Live Caption Saver is a Chrome extension that turns the audio of a browser tab i
 | Title and URL of the captioned tab | Labels each saved session | `chrome.storage.local` on your device |
 | Translations and AI answers you turn on | Shown next to each line | `chrome.storage.local` on your device |
 | Ask AI chat (your questions and the answers) | Kept with the session so you can reread it | `chrome.storage.local` on your device |
-| Settings (language, word fixes, optional name, AI instructions) | Remembers your choices | `chrome.storage.local` on your device |
+| Settings (language, word fixes, AI instruction templates) | Remembers your choices | `chrome.storage.local` on your device |
 
 Audio is captured only after you click the toolbar icon and press **Start**, and only from that tab. Capturing stops when you press **Stop**, close the panel, or the tab's audio ends.
 
@@ -28,7 +28,7 @@ Audio is captured only after you click the toolbar icon and press **Start**, and
 - **On-device speech recognition (default):** audio is processed by Chrome's built-in speech engine on your computer and does not leave it.
 - **Server speech recognition (optional):** if you untick **On-device only**, Chrome sends the tab audio to Google's speech service to get the text. Google's privacy policy covers that processing: https://policies.google.com/privacy
 - **Translation, question answering and Ask AI chat (optional):** these use Chrome's built-in on-device Translator and Gemini Nano. Your transcript and chat questions are processed on your device. The first time you use one, Chrome may download a language or AI model from Google. Your transcript is not sent with that download.
-- **Exports and live file:** TXT, SRT, JSON and JSONL exports, clipboard copies, and the optional live `.jsonl` file are written only where you choose.
+- **Exports:** TXT, SRT, JSON and JSONL exports and clipboard copies go only where you choose.
 
 The extension's own code makes no network requests and loads no remote code.
 

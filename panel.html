@@ -75,16 +75,24 @@
       </div>
       <details class="fixes" id="qaPromptBox">
         <summary>AI instructions (system prompt)</summary>
-        <p class="muted">Replies are written as if you are speaking. The recent transcript and the question are added automatically.</p>
-        <label class="name">My name (optional) <input id="qaName" type="text" placeholder="e.g. Alex" autocomplete="off"></label>
-        <textarea id="qaPrompt" rows="5" spellcheck="false"></textarea>
-        <button id="qaPromptReset" type="button">Reset to default</button>
+        <p class="muted">Pick a template, edit it, or save your own. Each template has two parts: how to reply, and which lines need a reply. The recent transcript and the question are added automatically. To let the AI know your name, write it in the text, e.g. <i>The user's name is Alex.</i></p>
+        <div class="row tplRow">
+          <select id="qaTpl" title="AI instructions template"></select>
+          <button id="qaTplNew" type="button" title="Save the text below as a new template">+ New</button>
+          <button id="qaTplDel" type="button" class="hidden" title="Delete this template">Delete</button>
+        </div>
+        <div id="qaTplNewRow" class="row tplRow hidden">
+          <input id="qaTplName" class="tplName" type="text" placeholder="Template name" autocomplete="off" maxlength="60">
+          <button id="qaTplSave" type="button" class="primary">Save</button>
+          <button id="qaTplCancel" type="button">Cancel</button>
+        </div>
+        <label class="fieldLabel" for="qaPrompt">How to reply</label>
+        <textarea id="qaPrompt" rows="6" spellcheck="false"></textarea>
+        <label class="fieldLabel" for="qaDetect">Which lines need a reply <span class="muted">· used by Smart question detection (AI)</span></label>
+        <textarea id="qaDetect" rows="5" spellcheck="false"></textarea>
+        <button id="qaPromptReset" type="button" title="Restore both texts of this template">Reset to default</button>
       </details>
       <div id="qaStatus" class="muted"></div>
-      <div class="row buttons">
-        <button id="fileBtn" title="Also append each line to a .jsonl file on disk while recording">Also write to a file…</button>
-        <span id="fileName" class="muted"></span>
-      </div>
   </section>
 
   <div id="viewing" class="viewing hidden">

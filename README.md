@@ -7,7 +7,7 @@ Live Caption in Chrome shows captions and then they are gone. This extension kee
 - **Private by default.** Speech is recognized on your computer. No servers, no accounts, no analytics.
 - **Keeps the tab audible** while it captions.
 - **Saves automatically.** Every session is kept until you delete it.
-- **Exports** to TXT, SRT subtitles, JSON and JSONL, or writes a live `.jsonl` file as lines arrive.
+- **Exports** to TXT, SRT subtitles, JSON and JSONL, or copies to the clipboard.
 - **Translates** each line on-device with Chrome's built-in Translator.
 - **Answers questions** heard in a call or talk with Chrome's on-device Gemini Nano.
 - **Ask AI**: chat with Gemini Nano about the transcript ("summarize this", "what did they decide?"), on-device.
@@ -51,9 +51,8 @@ _Coming soon._
 2. The first time only, click **Download speech model**.
 3. Click **Start**. The tab stays audible.
    - If Chrome shows a share picker instead, choose the tab and keep **Also share tab audio** ticked.
-4. Optional: click **Also write to a file…** to append each line to a `.jsonl` file as it arrives.
-5. Optional: click **✦ Ask AI** to open a chat and ask questions about the transcript, during or after recording.
-6. Click **Stop**. The session is saved. To come back to it later, click it under **Saved sessions**.
+4. Optional: click **✦ Ask AI** to open a chat and ask questions about the transcript, during or after recording.
+5. Click **Stop**. The session is saved. To come back to it later, click it under **Saved sessions**.
 
 ### Saved sessions
 
@@ -73,7 +72,8 @@ Each row also has **TXT**, **SRT**, **JSON** and **Del** buttons. Stop recording
 | **Auto punctuation** | Asks the engine for `.` `,` `?` and capitals |
 | **Word fixes** | One rule per line, `heard => correct`, applied to new lines. The original text is kept as `raw` |
 | **Translate to** | Translates each finished line on-device, and the in-progress line about 4 times a second. Show **Original + translation** or **Translation only**. **Translate all** translates an older session |
-| **Answer questions** | Gemini Nano drafts a short first-person reply to questions heard in the transcript, **Automatically** or **When I click "Answer"**. **Smart question detection** lets the model catch questions without a `?`. The AI instructions (system prompt) and an optional **My name** are editable |
+| **Answer questions** | Gemini Nano drafts a short first-person reply to questions heard in the transcript, **Automatically** or **When I click "Answer"**. **Smart question detection** lets the model catch questions without a `?`. The AI instructions (system prompt) are editable |
+| **AI instructions templates** | Pick how replies should sound: Meeting participant (default), Senior software engineer, Job interview candidate, Sales call, Customer support agent, Student in a class or lecture, Language learner, or Casual chat. Each template has two texts: **How to reply** (the reply style) and **Which lines need a reply** (the rules **Smart question detection** uses, so an interview template catches "tell me about…" and a sales template catches objections). Edit either one (the template is then marked *edited*, and **Reset to default** restores both), or click **+ New** to save both texts as your own template under **My templates**. To let the AI know your name, write it in the text, e.g. *The user's name is Alex.* |
 | **✦ Ask AI** | Opens a chat under the transcript. Gemini Nano answers your questions from the current transcript, live or saved, and remembers the last few questions. Enter sends, Shift+Enter adds a new line. The chat is saved with the session (in JSON exports). **Clear** empties it. Very long transcripts are trimmed to the most recent part that fits the model |
 
 ### Export formats

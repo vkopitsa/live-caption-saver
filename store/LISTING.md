@@ -33,7 +33,7 @@ FEATURES
 • Caption any tab while it keeps playing out loud.
 • Sessions are saved automatically, and you can reopen them any time.
 • Export to TXT, SRT subtitles, JSON or JSONL, or copy to the clipboard.
-• Optionally write a live .jsonl file to disk as lines arrive.
+• AI instruction templates (engineer, meeting, interview, sales, support, student and more), plus your own.
 • Auto punctuation and custom word fixes ("heard => correct").
 • On-device translation of every line with Chrome's built-in Translator.
 • Optional on-device question answering with Gemini Nano: draft short replies to questions heard in a call.
@@ -87,7 +87,7 @@ Live Caption Saver captions the audio of a browser tab the user chooses, using C
 
 **Data usage** — tick:
 - ☑ **Website content** — tab audio is transcribed to text, and the tab title/URL is saved with the transcript.
-- ☑ **Personally identifiable information** — only if the user types an optional "My name" for the question-answering feature.
+- ☑ **Personally identifiable information** — only if the user writes their name into the AI instructions text.
 
 Leave everything else unticked.
 

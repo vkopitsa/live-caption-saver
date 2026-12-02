@@ -1,18 +1,19 @@
 'use strict';
 // Live Caption Saver — side panel.
 // Pipeline: tab audio (tabCapture, or getDisplayMedia fallback) -> SpeechRecognition.start(track)
-// with processLocally -> lines saved to chrome.storage.local (+ optional .jsonl file).
+// with processLocally -> lines saved to chrome.storage.local.
 
 const $ = (id) => document.getElementById(id);
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 const ui = {
   status: $('status'), lang: $('lang'), local: $('local'), model: $('model'), modelText: $('modelText'),
-  installBtn: $('installBtn'), startBtn: $('startBtn'), stopBtn: $('stopBtn'), fileBtn: $('fileBtn'),
-  fileName: $('fileName'), lines: $('lines'), interim: $('interim'), copyBtn: $('copyBtn'),
+  installBtn: $('installBtn'), startBtn: $('startBtn'), stopBtn: $('stopBtn'),
+  lines: $('lines'), interim: $('interim'), copyBtn: $('copyBtn'),
   history: $('history'), msg: $('msg'), punct: $('punct'), fixes: $('fixes'),
   settings: $('settings'), settingsBtn: $('settingsBtn'), settingsArrow: $('settingsArrow'), summary: $('summary'),
-  interimTr: $('interimTr'), qa: $('qa'), qaMode: $('qaMode'), qaSmart: $('qaSmart'), qaPrompt: $('qaPrompt'), qaName: $('qaName'), qaPromptReset: $('qaPromptReset'), qaStatus: $('qaStatus'), tr: $('tr'), trLang: $('trLang'), trMode: $('trMode'), trStatus: $('trStatus'), trAllBtn: $('trAllBtn'),
+  interimTr: $('interimTr'), qa: $('qa'), qaMode: $('qaMode'), qaSmart: $('qaSmart'), qaPrompt: $('qaPrompt'), qaDetect: $('qaDetect'), qaPromptReset: $('qaPromptReset'), qaTpl: $('qaTpl'), qaTplNew: $('qaTplNew'), qaTplDel: $('qaTplDel'),
+  qaTplNewRow: $('qaTplNewRow'), qaTplName: $('qaTplName'), qaTplSave: $('qaTplSave'), qaTplCancel: $('qaTplCancel'), qaStatus: $('qaStatus'), tr: $('tr'), trLang: $('trLang'), trMode: $('trMode'), trStatus: $('trStatus'), trAllBtn: $('trAllBtn'),
 };
 let bestQuality = null;  // 'conversation' / 'dictation' if an installed on-device model supports it
 let fixRules = [];
@@ -22,7 +23,6 @@ let running = false;
 let stream = null, track = null, audioCtx = null, rec = null;
 let segStart = null;     // ms offset when the current (not yet final) segment began
 let restartFails = 0;
-let fileHandle = null, fileQueue = Promise.resolve();
 let saveTimer = null, pollTimer = null;
 
 // ---------- helpers ----------
@@ -222,7 +222,6 @@ async function stop() {
   await clsQueue;
   await qaQueue;
   if (session) { session.endedAt = Date.now(); await persist(); }
-  await fileQueue;
   checkModel();
   ui.startBtn.disabled = false;
   renderHistory();
@@ -393,8 +392,7 @@ function ensureLM() {
     setQaStatus(a === 'available' ? 'Loading Gemini Nano…' : 'Downloading Gemini Nano…');
     const base = await LanguageModel.create({
       ...opts,
-      initialPrompts: [{ role: 'system', content: (ui.qaPrompt.value.trim() || QA_SYSTEM) +
-        (ui.qaName.value.trim() ? ` The user's name is ${ui.qaName.value.trim()}; when someone says that name, they are talking to the user.` : '') }],
+      initialPrompts: [{ role: 'system', content: ui.qaPrompt.value.trim() || tplText(DEFAULT_TPL) }],
       monitor(m) { m.addEventListener('downloadprogress', (e) => setQaStatus(`Downloading Gemini Nano… ${Math.round(e.loaded * 100)}%`)); },
     });
     setQaStatus('Gemini Nano ready (on-device). Answers can be wrong.');
@@ -426,9 +424,9 @@ function questionStrength(text) {
 function isQuestion(text) { return questionStrength(text) === 'strong'; }
 
 // AI detection (Gemini Nano with a JSON-schema constrained answer) for lines the rules are unsure about.
-const CLS_SYSTEM = 'You classify single lines from a live speech transcript. Decide if the line asks something or requests something ' +
-  'that the listener is expected to reply to or act on (a question, even without a question mark; a request like "can someone fix it"; ' +
-  'a call for help or an opinion). Statements, narration and rhetorical filler are not.';
+// The instructions come from the selected template's "Which lines need a reply" text (see QA_DETECT below).
+const CLS_HEAD = 'You classify single lines from a live speech transcript and decide whether the user, who is listening, is expected to reply. ';
+const CLS_TAIL = ' Statements, narration, small talk and rhetorical filler are not. Judge only the line you are given.';
 const CLS_SCHEMA = { type: 'object', properties: { needsReply: { type: 'boolean' } }, required: ['needsReply'], additionalProperties: false };
 let clsPromise = null, clsQueue = Promise.resolve();
 async function aiNeedsReply(text) {
@@ -436,7 +434,7 @@ async function aiNeedsReply(text) {
   if (!clsPromise) {
     clsPromise = LanguageModel.create({
       expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }],
-      initialPrompts: [{ role: 'system', content: CLS_SYSTEM }],
+      initialPrompts: [{ role: 'system', content: ui.qaDetect.value.trim() || tplField(DEFAULT_TPL, 'detect') }],
     }).catch((e) => { clsPromise = null; throw e; });
   }
   const s = await (await clsPromise).clone();
@@ -487,10 +485,7 @@ function answerLine(line, s = session) {
       setQaStatus('Gemini Nano: ' + e.message);
     } finally { lm.destroy(); answering.delete(line); }
     paintAnswer(line);
-    if (line.answer) {
-      if (s === session) schedulePersist();
-      if (fileHandle) appendToFile({ i: line.i, type: 'answer', question: line.text, answer: line.answer }, s);
-    }
+    if (line.answer && s === session) schedulePersist();
   });
   return qaQueue;
 }
@@ -529,14 +524,158 @@ function systemPromptChanged() {
   clearTimeout(promptTimer);
   promptTimer = setTimeout(async () => {
     saveSettings();
+    const oldCls = clsPromise; clsPromise = null; // detection rules may have changed too
+    if (oldCls) oldCls.then((b) => b.destroy(), () => {});
     const old = lmPromise; lmPromise = null;
     if (old) { const b = await old; try { b && b.destroy(); } catch {} }
     if (ui.qa.checked) ensureLM();
   }, 800);
 }
-ui.qaPrompt.addEventListener('input', systemPromptChanged);
-ui.qaName.addEventListener('input', systemPromptChanged);
-ui.qaPromptReset.addEventListener('click', () => { ui.qaPrompt.value = QA_SYSTEM; systemPromptChanged(); });
+// ---------- AI instruction templates ----------
+const QA_RULES = ' Write the exact words the user could say back, in the first person ("I", "we"), speaking directly to the person who asked. ' +
+  'Never address the user, never call them by name, and never talk about "the user". ' +
+  'Keep it SHORT: one sentence, two at most, under 25 words, like something said out loud. No lists, no filler, no greetings. ' +
+  'Use the transcript as context first. If you lack details, say what you will check first instead of asking for more information. Do not repeat the question.';
+const DEFAULT_TPL = 'meeting';
+const QA_TEMPLATES = [
+  { id: 'meeting', name: 'Meeting participant (default)',
+    text: 'You write replies for the user, who is taking part in a live meeting or call. Sound friendly, clear and professional, like a thoughtful colleague who keeps things moving.' + QA_RULES },
+  { id: 'engineer', name: 'Senior software engineer', text: QA_SYSTEM },
+  { id: 'interview', name: 'Job interview candidate',
+    text: 'You write replies for the user, who is the candidate in a live job interview; the other person is the interviewer. ' +
+      'Answer confidently and honestly, point to relevant experience and concrete results, and stay positive. Never invent employers, numbers or facts that are not in the transcript.' + QA_RULES },
+  { id: 'sales', name: 'Sales call',
+    text: 'You write replies for the user, who is the salesperson on a live call with a prospect. ' +
+      'Answer questions and objections helpfully and honestly, focus on the customer\'s needs and the value for them, and suggest a light next step when it fits. Never invent prices, features or promises.' + QA_RULES },
+  { id: 'support', name: 'Customer support agent',
+    text: 'You write replies for the user, who is a customer support agent on a live call. ' +
+      'Be polite, calm and empathetic, acknowledge the problem, and give one clear next step. Never promise refunds, dates or fixes you cannot confirm.' + QA_RULES },
+  { id: 'student', name: 'Student in a class or lecture',
+    text: 'You write replies for the user, a student in a live class, lecture or webinar. When the teacher asks a question, give a correct, simple answer based on what was taught so far.' + QA_RULES },
+  { id: 'learner', name: 'Language learner (simple words)',
+    text: 'You write replies for the user, who is practising a foreign language in a live conversation. Use simple, common words and short, correct sentences that are easy to say out loud.' + QA_RULES },
+  { id: 'casual', name: 'Casual chat with friends',
+    text: 'You write replies for the user, who is in a relaxed conversation with friends or family. Sound warm, natural and a little playful, like a normal person talking.' + QA_RULES },
+];
+// Per-template rules for "Smart question detection (AI)": which lines need the user's reply.
+const QA_DETECT = {
+  meeting: 'The user is a participant in a meeting or call. needsReply is true when the line asks the user or the group a question (even without a question mark) ' +
+    'or requests something they are expected to answer or act on: a status update, an opinion, a decision, or a volunteer ("can someone take this", "any thoughts?", "where are we with the release").',
+  engineer: 'The user is a senior software engineer in a meeting or call. needsReply is true when the line asks a technical or project question, asks for an estimate, ' +
+    'an opinion, a review or a decision, reports a problem that someone needs to fix or investigate ("the build is broken, can you check"), or asks for help.',
+  interview: 'The user is the candidate in a job interview. needsReply is true for any question or prompt from the interviewer, including ones phrased as statements: ' +
+    '"tell me about…", "walk me through…", "describe a time when…", "I\'d like to hear about…". The interviewer describing the company or the role is not.',
+  sales: 'The user is the salesperson on a call with a prospect. needsReply is true when the prospect asks a question, raises an objection or concern ' +
+    '("it\'s too expensive", "we already use another tool", "I\'m not sure we need this"), asks about price, features, timing or the contract, or shows interest that invites a next step.',
+  support: 'The user is a customer support agent on a call. needsReply is true when the customer asks a question, describes a problem or an error, complains, ' +
+    'or asks for something (a refund, a fix, a status update, help).',
+  student: 'The user is a student in a class, lecture or webinar. needsReply is true when the teacher asks the class or the user a question, gives an exercise to answer out loud, ' +
+    'or invites answers ("who can tell me…", "what do you think…", "anyone?"). A question the teacher asks and answers in the same line is not.',
+  learner: 'The user is practising a foreign language in a conversation. needsReply is true when the other person asks the user anything or invites them to speak ' +
+    '("and you?", "how about you?", "tell me about…").',
+  casual: 'The user is chatting with friends or family. needsReply is true when someone asks the user something, wants their opinion, ' +
+    'or says something that clearly invites a reaction ("guess what…", "you won\'t believe…", "what do you think?").',
+};
+QA_TEMPLATES.forEach((t) => { t.detect = CLS_HEAD + QA_DETECT[t.id] + CLS_TAIL; });
+
+// Built-in templates can be edited: qaTplEdits[id] = { text?, detect? }. Custom ones are { id, name, text, detect }.
+const TPL_FIELDS = { text: ui.qaPrompt, detect: ui.qaDetect };
+let qaCustom = [], qaTplEdits = {};
+const isCustomTpl = (id) => qaCustom.some((t) => t.id === id);
+const tplById = (id) => QA_TEMPLATES.find((t) => t.id === id) || qaCustom.find((t) => t.id === id);
+const isEditedTpl = (id) => !isCustomTpl(id) && !!qaTplEdits[id];
+function tplField(id, f) {
+  const t = tplById(id) || tplById(DEFAULT_TPL);
+  if (isCustomTpl(t.id)) return t[f] || tplById(DEFAULT_TPL)[f]; // custom templates made before detection rules existed
+  return qaTplEdits[t.id]?.[f] ?? t[f];
+}
+const tplText = (id) => tplField(id, 'text');
+function showTpl(id) {
+  for (const [f, el] of Object.entries(TPL_FIELDS)) el.value = tplField(id, f);
+}
+function renderTemplates(selected) {
+  ui.qaTpl.textContent = '';
+  const group = (label, list) => {
+    const g = document.createElement('optgroup');
+    g.label = label;
+    for (const t of list) {
+      const o = document.createElement('option');
+      o.value = t.id;
+      o.textContent = t.name + (isEditedTpl(t.id) ? ' (edited)' : '');
+      g.appendChild(o);
+    }
+    ui.qaTpl.appendChild(g);
+  };
+  group('Templates', QA_TEMPLATES);
+  if (qaCustom.length) group('My templates', qaCustom);
+  ui.qaTpl.value = tplById(selected) ? selected : DEFAULT_TPL;
+  updateTplButtons();
+}
+function updateTplButtons() {
+  const custom = isCustomTpl(ui.qaTpl.value);
+  ui.qaTplDel.classList.toggle('hidden', !custom);
+  ui.qaPromptReset.classList.toggle('hidden', custom);
+  ui.qaPromptReset.disabled = !isEditedTpl(ui.qaTpl.value);
+}
+ui.qaTpl.addEventListener('change', () => {
+  showTpl(ui.qaTpl.value);
+  updateTplButtons();
+  systemPromptChanged();
+});
+for (const [f, el] of Object.entries(TPL_FIELDS)) {
+  el.addEventListener('input', () => {
+    const id = ui.qaTpl.value, v = el.value;
+    if (isCustomTpl(id)) tplById(id)[f] = v;
+    else {
+      const was = isEditedTpl(id), e = { ...qaTplEdits[id] };
+      if (v.trim() === tplById(id)[f].trim()) delete e[f]; else e[f] = v;
+      if (Object.keys(e).length) qaTplEdits[id] = e; else delete qaTplEdits[id];
+      if (was !== isEditedTpl(id)) renderTemplates(id); // update the "(edited)" mark
+    }
+    updateTplButtons();
+    systemPromptChanged();
+  });
+}
+ui.qaPromptReset.addEventListener('click', () => {
+  const id = ui.qaTpl.value;
+  delete qaTplEdits[id];
+  showTpl(id);
+  renderTemplates(id);
+  systemPromptChanged();
+});
+// "+ New": save the current texts under a new name.
+function showNewTpl(show) {
+  ui.qaTplNewRow.classList.toggle('hidden', !show);
+  if (show) { ui.qaTplName.value = ''; ui.qaTplName.placeholder = `My template ${qaCustom.length + 1}`; ui.qaTplName.focus(); }
+}
+ui.qaTplNew.addEventListener('click', () => showNewTpl(ui.qaTplNewRow.classList.contains('hidden')));
+ui.qaTplCancel.addEventListener('click', () => showNewTpl(false));
+ui.qaTplSave.addEventListener('click', () => {
+  const name = ui.qaTplName.value.trim() || ui.qaTplName.placeholder;
+  const t = { id: 'c' + Date.now(), name,
+    text: ui.qaPrompt.value.trim() || tplField(DEFAULT_TPL, 'text'),
+    detect: ui.qaDetect.value.trim() || tplField(DEFAULT_TPL, 'detect') };
+  // Unsaved edits of a built-in template move to the new one; the built-in goes back to its original text.
+  if (!isCustomTpl(ui.qaTpl.value)) delete qaTplEdits[ui.qaTpl.value];
+  qaCustom.push(t);
+  renderTemplates(t.id);
+  showTpl(t.id);
+  showNewTpl(false);
+  systemPromptChanged();
+});
+ui.qaTplName.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); ui.qaTplSave.click(); }
+  if (e.key === 'Escape') showNewTpl(false);
+});
+ui.qaTplDel.addEventListener('click', () => {
+  const b = ui.qaTplDel;
+  if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Sure?'; setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Delete'; }, 2500); return; }
+  b.dataset.armed = ''; b.textContent = 'Delete';
+  qaCustom = qaCustom.filter((t) => t.id !== ui.qaTpl.value);
+  renderTemplates(DEFAULT_TPL);
+  showTpl(DEFAULT_TPL);
+  systemPromptChanged();
+});
 
 ui.qa.addEventListener('change', () => {
   if (ui.qa.checked) ensureLM(); else setQaStatus('');
@@ -558,7 +697,6 @@ function updateSummary() {
   if (ui.tr.checked) s += ` → ${opt(ui.trLang)} · ${ui.trMode.value === 'only' ? 'translation only' : 'both'}`;
   if (ui.qa.checked) s += ' · Q&A';
   if (!ui.local.checked) s += ' · server';
-  if (fileHandle) s += ` · ${fileHandle.name}`;
   ui.summary.textContent = s;
   ui.summary.title = s + ' — click to edit settings';
 }
@@ -576,8 +714,17 @@ async function loadSettings() {
   if (typeof settings.qa === 'boolean') ui.qa.checked = settings.qa;
   if (settings.qaMode) ui.qaMode.value = settings.qaMode;
   if (typeof settings.qaSmart === 'boolean') ui.qaSmart.checked = settings.qaSmart;
-  ui.qaPrompt.value = settings.qaPrompt || QA_SYSTEM;
-  ui.qaName.value = settings.qaName || '';
+  qaCustom = Array.isArray(settings.qaCustom) ? settings.qaCustom : [];
+  qaTplEdits = {};
+  for (const [id, e] of Object.entries(settings.qaTplEdits || {})) qaTplEdits[id] = typeof e === 'string' ? { text: e } : e; // older format: text only
+  const oldPrompt = !settings.qaTpl && (settings.qaPrompt || settings.qaName);
+  if (oldPrompt) {
+    // Older versions had one editable prompt plus a "My name" field: keep them as an edit of the engineer template (which that prompt was).
+    qaTplEdits.engineer = { text: (settings.qaPrompt || QA_SYSTEM) +
+      (settings.qaName ? ` The user's name is ${settings.qaName}; when someone says that name, they are talking to the user.` : '') };
+  }
+  renderTemplates(settings.qaTpl || (oldPrompt ? 'engineer' : DEFAULT_TPL));
+  showTpl(ui.qaTpl.value);
   updateTrView();
   updateSummary();
   const { settingsOpen = true } = await chrome.storage.local.get('settingsOpen');
@@ -594,8 +741,7 @@ function saveSettings() {
     lang: ui.lang.value, local: ui.local.checked, punct: ui.punct.checked, fixes: ui.fixes.value,
     tr: ui.tr.checked, trLang: ui.trLang.value, trMode: ui.trMode.value,
     qa: ui.qa.checked, qaMode: ui.qaMode.value, qaSmart: ui.qaSmart.checked,
-    qaPrompt: ui.qaPrompt.value.trim() === QA_SYSTEM ? '' : ui.qaPrompt.value,
-    qaName: ui.qaName.value.trim(),
+    qaTpl: ui.qaTpl.value, qaTplEdits, qaCustom,
   } });
 }
 [ui.lang, ui.local, ui.punct, ui.tr, ui.trLang, ui.trMode, ui.qa, ui.qaMode, ui.qaSmart].forEach((el) => el.addEventListener('change', saveSettings));
@@ -615,15 +761,11 @@ function addLine(raw, start, end, confidence, partial = false) {
   renderLine(line);
   if (ui.qa.checked) detectAndAnswer(line);
   schedulePersist();
-  const s = session;
   if (ui.tr.checked) {
     if (lastInterimTr) Object.defineProperty(line, '_liveTr', { value: lastInterimTr }); // not saved
     lastInterimTr = '';
     clearInterimTr();
-    // The file line is written once its translation is ready (order is preserved by the queue).
-    queueTranslation(line).then(() => { if (fileHandle) appendToFile(line, s); });
-  } else if (fileHandle) {
-    appendToFile(line, s);
+    queueTranslation(line);
   }
 }
 
@@ -654,34 +796,6 @@ async function persist() {
   const i = index.findIndex((x) => x.id === session.id);
   if (i >= 0) index[i] = meta; else index.unshift(meta);
   await chrome.storage.local.set({ index, [session.id]: session });
-}
-
-// ---------- live file (File System Access API) ----------
-ui.fileBtn.addEventListener('click', async () => {
-  try {
-    const d = new Date();
-    fileHandle = await window.showSaveFilePicker({
-      suggestedName: `captions-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.jsonl`,
-      types: [{ description: 'JSON Lines', accept: { 'application/jsonl': ['.jsonl'] } }],
-    });
-    ui.fileName.textContent = '→ ' + fileHandle.name;
-    updateSummary();
-    if (session && running) session.lines.forEach((l) => appendToFile(l, session));
-  } catch (e) {
-    if (e.name !== 'AbortError') say('Could not open file: ' + e.message);
-  }
-});
-
-function appendToFile(line, s) {
-  const h = fileHandle;
-  const record = JSON.stringify({ session: s.id, title: s.title, url: s.url, lang: s.lang, ...line }) + '\n';
-  fileQueue = fileQueue.then(async () => {
-    const size = (await h.getFile()).size;
-    const w = await h.createWritable({ keepExistingData: true });
-    await w.seek(size);
-    await w.write(record);
-    await w.close();
-  }).catch((e) => { console.error('[LCS] file write', e); say('File write failed: ' + e.message); });
 }
 
 // ---------- export ----------

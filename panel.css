@@ -58,8 +58,12 @@ details li button { padding: 2px 6px; font-size: 11px; }
 .viewing span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fixes { margin-bottom: 6px; }
 .fixes p { margin: 4px 0; }
-.fixes .name { margin: 4px 0 6px; font-size: 12px; }
-.fixes .name input { flex: 1; font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--bd); background: transparent; color: inherit; }
+.tplRow { margin: 4px 0; }
+.tplRow select { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; }
+.tplRow button { margin: 0; }
+.fieldLabel { font-size: 12px; font-weight: 600; margin: 6px 0 2px; display: block; }
+.fieldLabel .muted { font-weight: 400; font-size: 11px; }
+.tplName { flex: 1; font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--bd); background: transparent; color: inherit; }
 .fixes button { margin: 4px 0 6px; font-size: 12px; padding: 3px 8px; }
 .fixes textarea { width: 100%; font: 12px ui-monospace, monospace; padding: 6px; border-radius: 6px; border: 1px solid var(--bd); background: transparent; color: inherit; resize: vertical; }
 /* Export dropdown (opens upward: it sits at the bottom of the panel) */
