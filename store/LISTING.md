@@ -48,7 +48,7 @@ HOW TO USE
 REQUIREMENTS
 Desktop Chrome 139 or later. Translation and question answering need Chrome's built-in AI features and are optional. Some DRM-protected media cannot be captured.
 
-Open source (MIT): <GITHUB_REPO_URL>
+Open source (MIT): https://github.com/vkopitsa/live-caption-saver
 ```
 
 **Graphic assets:**
@@ -59,8 +59,8 @@ Open source (MIT): <GITHUB_REPO_URL>
   3. `store/screenshots/settings.png`: settings panel
 - Still to make: small promo tile 440×280 (optional but recommended).
 
-**Official URL / Homepage:** `<GITHUB_REPO_URL>`
-**Support URL:** `<GITHUB_REPO_URL>/issues`
+**Official URL / Homepage:** `https://github.com/vkopitsa/live-caption-saver`
+**Support URL:** `https://github.com/vkopitsa/live-caption-saver/issues`
 
 ---
 
@@ -95,7 +95,7 @@ Certify all three:
 - ☑ I do not use or transfer user data for purposes that are unrelated to my item's single purpose
 - ☑ I do not use or transfer user data to determine creditworthiness or for lending purposes
 
-**Privacy policy URL:** `<GITHUB_REPO_URL>/blob/main/PRIVACY.md`
+**Privacy policy URL:** `https://github.com/vkopitsa/live-caption-saver/blob/main/PRIVACY.md`
 
 ---
 
