@@ -1,0 +1,12 @@
+# Build output (Chrome Web Store zip)
+dist/
+*.zip
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local Claude Code state
+.claude/

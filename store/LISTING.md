@@ -1,0 +1,113 @@
+# Chrome Web Store submission
+
+Copy these into the Chrome Web Store Developer Dashboard (https://chrome.google.com/webstore/devconsole).
+
+Upload: `dist/live-caption-saver-<version>.zip` (build it with `./scripts/package.sh`).
+
+---
+
+## Store listing tab
+
+**Name:** Live Caption Saver
+
+**Summary (max 132 chars):**
+Caption any tab's audio with Chrome's on-device speech recognition and save every line. Export, translate and search later.
+
+**Category:** Productivity (alternative: Accessibility)
+
+**Language:** English
+
+**Description:**
+
+```
+Live Caption Saver turns the audio of any Chrome tab into text and keeps it.
+
+Chrome's Live Caption shows captions and then they're gone. Live Caption Saver saves every line, with timestamps, so you can read, export or reuse a meeting, lecture, webinar or video later.
+
+PRIVATE BY DEFAULT
+• Speech is recognized on your computer with Chrome's built-in speech engine.
+• No accounts, no servers, no analytics, no ads.
+• Transcripts are stored only in your browser.
+
+FEATURES
+• Caption any tab while it keeps playing out loud.
+• Sessions are saved automatically, and you can reopen them any time.
+• Export to TXT, SRT subtitles, JSON or JSONL, or copy to the clipboard.
+• Optionally write a live .jsonl file to disk as lines arrive.
+• Auto punctuation and custom word fixes ("heard => correct").
+• On-device translation of every line with Chrome's built-in Translator.
+• Optional on-device question answering with Gemini Nano: draft short replies to questions heard in a call.
+• 11 speech languages: English (US/UK), Spanish, French, German, Italian, Portuguese, Japanese, Korean, Chinese and Hindi.
+
+HOW TO USE
+1. Open the tab with audio and click the extension icon.
+2. The first time, click "Download speech model".
+3. Click "Start captioning this tab".
+4. Click "Stop". The session is saved under "Saved sessions".
+
+REQUIREMENTS
+Desktop Chrome 139 or later. Translation and question answering need Chrome's built-in AI features and are optional. Some DRM-protected media cannot be captured.
+
+Open source (MIT): <GITHUB_REPO_URL>
+```
+
+**Graphic assets to prepare** (not in this repo yet):
+- Store icon 128×128: `icons/128.png` (the manifest icon; the 128 icon should have about 16 px of transparent padding).
+- At least 1 screenshot, 1280×800 or 640×400 (up to 5). Suggested: side panel captioning a video; saved sessions list; translation view; export buttons.
+- Small promo tile 440×280 (optional but recommended).
+
+**Official URL / Homepage:** `<GITHUB_REPO_URL>`
+**Support URL:** `<GITHUB_REPO_URL>/issues`
+
+---
+
+## Privacy practices tab
+
+**Single purpose:**
+
+```
+Live Caption Saver captions the audio of a browser tab the user chooses, using Chrome's speech recognition, and saves the captions locally so the user can review and export them.
+```
+
+**Permission justifications:**
+
+| Permission | Justification |
+|---|---|
+| `tabCapture` | Captures the audio of the tab the user chooses, only after they click "Start captioning this tab", so it can be turned into captions. The audio is played back so the tab stays audible. Audio is not stored. |
+| `activeTab` | Reads the title and URL of the tab being captioned when the user starts captioning, to label the saved session. |
+| `sidePanel` | The extension's whole interface is a side panel that opens when the user clicks the toolbar icon. |
+| `storage` | Saves the user's settings and caption sessions locally in chrome.storage.local. |
+| `unlimitedStorage` | Long transcripts (hours of meetings or lectures) can exceed the default 10 MB local storage quota. Data stays on the device. |
+
+**Remote code:** No, I am not using remote code. (All JavaScript is packaged in the extension. No eval, no remote scripts.)
+
+**Data usage** — tick:
+- ☑ **Website content** — tab audio is transcribed to text, and the tab title/URL is saved with the transcript.
+- ☑ **Personally identifiable information** — only if the user types an optional "My name" for the question-answering feature.
+
+Leave everything else unticked.
+
+Certify all three:
+- ☑ I do not sell or transfer user data to third parties, outside of the approved use cases
+- ☑ I do not use or transfer user data for purposes that are unrelated to my item's single purpose
+- ☑ I do not use or transfer user data to determine creditworthiness or for lending purposes
+
+**Privacy policy URL:** `<GITHUB_REPO_URL>/blob/main/PRIVACY.md`
+
+---
+
+## Distribution tab
+
+- Visibility: Public (or Unlisted for a soft launch)
+- Regions: All regions
+- Pricing: Free
+
+## Reviewer notes (optional "Test instructions")
+
+```
+1. Open any tab with speech audio (e.g. a YouTube talk).
+2. Click the toolbar icon. The side panel opens.
+3. Click "Download speech model" (first run only), then "Start captioning this tab".
+4. Captions appear in the panel. Click "Stop"; the session appears under "Saved sessions". Use TXT/SRT/JSON to export.
+No account or login is needed.
+```

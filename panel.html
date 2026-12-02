@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Live Caption Saver</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header>
+    <h1>Live Caption Saver</h1>
+    <span id="status" class="pill">Idle</span>
+  </header>
+
+  <section class="bar">
+    <button id="startBtn" class="primary">Start</button>
+    <button id="stopBtn" class="danger" disabled>Stop</button>
+    <span id="summary" class="summary muted"></span>
+    <button id="settingsBtn" class="icon" aria-expanded="true" title="Show / hide settings">⚙ <span id="settingsArrow">▴</span></button>
+  </section>
+
+  <section id="settings" class="controls">
+      <div class="row">
+        <label>Language
+          <select id="lang">
+            <option value="en-US">English (US)</option>
+            <option value="en-GB">English (UK)</option>
+            <option value="es-ES">Spanish</option>
+            <option value="fr-FR">French</option>
+            <option value="de-DE">German</option>
+            <option value="it-IT">Italian</option>
+            <option value="pt-BR">Portuguese (BR)</option>
+            <option value="ja-JP">Japanese</option>
+            <option value="ko-KR">Korean</option>
+            <option value="zh-CN">Chinese (Simplified)</option>
+            <option value="hi-IN">Hindi</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="local" checked> On-device only</label>
+        <label class="check" title="Let the engine add . , ? and capitals like Chrome's Live Caption"><input type="checkbox" id="punct" checked> Auto punctuation</label>
+      </div>
+      <details class="fixes">
+        <summary>Word fixes</summary>
+        <p class="muted">One per line: <code>heard =&gt; correct</code>. Applied to every new line (the original is kept as <code>raw</code>).</p>
+        <textarea id="fixes" rows="5" spellcheck="false" placeholder="java script => JavaScript&#10;get hub => GitHub"></textarea>
+      </details>
+      <div id="model" class="model hidden">
+        <span id="modelText"></span>
+        <button id="installBtn" class="hidden">Download speech model</button>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="tr"> Translate to</label>
+        <select id="trLang">
+          <option value="en">English</option><option value="es">Spanish</option><option value="fr">French</option>
+          <option value="de">German</option><option value="it">Italian</option><option value="pt">Portuguese</option>
+          <option value="ru">Russian</option><option value="uk">Ukrainian</option><option value="pl">Polish</option>
+          <option value="nl">Dutch</option><option value="tr">Turkish</option><option value="ar">Arabic</option>
+          <option value="hi">Hindi</option><option value="ja">Japanese</option><option value="ko">Korean</option>
+          <option value="zh">Chinese (Simplified)</option>
+        </select>
+        <select id="trMode">
+          <option value="both">Original + translation</option>
+          <option value="only">Translation only</option>
+        </select>
+      </div>
+      <div id="trStatus" class="muted"></div>
+      <div class="row">
+        <label class="check" title="Uses Chrome's built-in Gemini Nano (on-device) with the recent transcript as context"><input type="checkbox" id="qa"> Answer questions</label>
+        <select id="qaMode">
+          <option value="auto">Automatically</option>
+          <option value="manual">When I click “Answer”</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="check" title="When a line has no “?”, ask Gemini Nano whether it is a question or request that needs your reply (~0.5 s per line)"><input type="checkbox" id="qaSmart" checked> Smart question detection (AI)</label>
+      </div>
+      <details class="fixes" id="qaPromptBox">
+        <summary>AI instructions (system prompt)</summary>
+        <p class="muted">Replies are written as if you are speaking. The recent transcript and the question are added automatically.</p>
+        <label class="name">My name (optional) <input id="qaName" type="text" placeholder="e.g. Alex" autocomplete="off"></label>
+        <textarea id="qaPrompt" rows="5" spellcheck="false"></textarea>
+        <button id="qaPromptReset" type="button">Reset to default</button>
+      </details>
+      <div id="qaStatus" class="muted"></div>
+      <div class="row buttons">
+        <button id="fileBtn" title="Also append each line to a .jsonl file on disk while recording">Also write to a file…</button>
+        <span id="fileName" class="muted"></span>
+      </div>
+  </section>
+
+  <section class="live">
+    <div id="lines" class="lines"></div>
+    <div id="interim" class="interim"></div>
+    <div id="interimTr" class="interim trans"></div>
+  </section>
+
+  <section class="actions">
+    <span class="muted">Export:</span>
+    <button data-fmt="txt">TXT</button>
+    <button data-fmt="srt">SRT</button>
+    <button data-fmt="json">JSON</button>
+    <button data-fmt="jsonl">JSONL</button>
+    <button id="copyBtn">Copy</button>
+    <button id="trAllBtn" title="Translate lines that have no translation yet (e.g. an older session)">Translate all</button>
+  </section>
+
+  <details id="historyBox">
+    <summary>Saved sessions</summary>
+    <ul id="history"></ul>
+  </details>
+
+  <p id="msg" class="msg"></p>
+  <script src="panel.js"></script>
+</body>
+</html>

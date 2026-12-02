@@ -1,0 +1,770 @@
+'use strict';
+// Live Caption Saver — side panel.
+// Pipeline: tab audio (tabCapture, or getDisplayMedia fallback) -> SpeechRecognition.start(track)
+// with processLocally -> lines saved to chrome.storage.local (+ optional .jsonl file).
+
+const $ = (id) => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+const ui = {
+  status: $('status'), lang: $('lang'), local: $('local'), model: $('model'), modelText: $('modelText'),
+  installBtn: $('installBtn'), startBtn: $('startBtn'), stopBtn: $('stopBtn'), fileBtn: $('fileBtn'),
+  fileName: $('fileName'), lines: $('lines'), interim: $('interim'), copyBtn: $('copyBtn'),
+  history: $('history'), msg: $('msg'), punct: $('punct'), fixes: $('fixes'),
+  settings: $('settings'), settingsBtn: $('settingsBtn'), settingsArrow: $('settingsArrow'), summary: $('summary'),
+  interimTr: $('interimTr'), qa: $('qa'), qaMode: $('qaMode'), qaSmart: $('qaSmart'), qaPrompt: $('qaPrompt'), qaName: $('qaName'), qaPromptReset: $('qaPromptReset'), qaStatus: $('qaStatus'), tr: $('tr'), trLang: $('trLang'), trMode: $('trMode'), trStatus: $('trStatus'), trAllBtn: $('trAllBtn'),
+};
+let bestQuality = null;  // 'conversation' / 'dictation' if an installed on-device model supports it
+let fixRules = [];
+
+let session = null;      // session shown in the panel (live or loaded from history)
+let running = false;
+let stream = null, track = null, audioCtx = null, rec = null;
+let segStart = null;     // ms offset when the current (not yet final) segment began
+let restartFails = 0;
+let fileHandle = null, fileQueue = Promise.resolve();
+let saveTimer = null, pollTimer = null;
+
+// ---------- helpers ----------
+const say = (t) => { ui.msg.textContent = t || ''; };
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+function clock(ms, sep = '.') {
+  ms = Math.max(0, Math.round(ms));
+  const h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
+  return `${pad(h)}:${pad(m)}:${pad(s)}${sep}${pad(ms % 1000, 3)}`;
+}
+const shortClock = (ms) => clock(ms).slice(0, 8);
+function setStatus(text, on) { ui.status.textContent = text; ui.status.classList.toggle('on', !!on); }
+const safeName = (s) => (s || 'captions').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'captions';
+
+// ---------- model availability / install ----------
+async function checkModel() {
+  clearTimeout(pollTimer);
+  if (!SR) { ui.model.classList.remove('hidden'); ui.modelText.textContent = 'SpeechRecognition is not available in this Chrome.'; return; }
+  if (!ui.local.checked || typeof SR.available !== 'function') { ui.model.classList.add('hidden'); return; }
+  ui.model.classList.remove('hidden');
+  let a;
+  try { a = await SR.available({ langs: [ui.lang.value], processLocally: true }); }
+  catch (e) { ui.modelText.textContent = 'Could not check model: ' + e.message; return; }
+  const labels = {
+    available: '✓ On-device model ready',
+    downloadable: 'On-device model not installed yet',
+    downloading: 'Downloading model…',
+    unavailable: '✗ No on-device model for this language (untick "On-device only" to use Google\'s server)',
+  };
+  bestQuality = null;
+  if (a === 'available') {
+    for (const q of ['conversation', 'dictation']) {
+      try {
+        if (await SR.available({ langs: [ui.lang.value], processLocally: true, quality: q }) === 'available') { bestQuality = q; break; }
+      } catch { /* quality not supported in this Chrome */ }
+    }
+  }
+  ui.modelText.textContent = (labels[a] || a) + (bestQuality ? ` (${bestQuality} quality)` : '');
+  ui.installBtn.classList.toggle('hidden', a !== 'downloadable');
+  if (a !== 'available') showSettings(true, false); // needs attention, so don't hide it
+  ui.startBtn.disabled = running || a === 'unavailable' || a === 'downloadable' || a === 'downloading';
+  if (a === 'downloading') pollTimer = setTimeout(checkModel, 3000);
+}
+
+ui.installBtn.addEventListener('click', async () => {
+  say('');
+  try {
+    ui.modelText.textContent = 'Downloading model…';
+    const ok = await SR.install({ langs: [ui.lang.value], processLocally: true });
+    if (!ok) say('Chrome declined the download. Try again, or check chrome://components (SODA).');
+  } catch (e) { say('Install failed: ' + e.message); }
+  checkModel();
+});
+ui.lang.addEventListener('change', checkModel);
+ui.local.addEventListener('change', () => { ui.startBtn.disabled = running; checkModel(); });
+
+// ---------- audio capture ----------
+async function captureTab(tabId) {
+  try {
+    const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+    const s = await navigator.mediaDevices.getUserMedia({
+      audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: streamId } },
+      video: false,
+    });
+    // tabCapture mutes the tab for the user, so play it back.
+    audioCtx = new AudioContext();
+    audioCtx.createMediaStreamSource(s).connect(audioCtx.destination);
+    return s;
+  } catch (e) {
+    console.warn('[LCS] tabCapture failed, falling back to screen-share picker:', e);
+    say('Pick the tab in Chrome\'s share dialog and keep "Also share tab audio" ticked.');
+    const s = await navigator.mediaDevices.getDisplayMedia({
+      video: true, audio: { suppressLocalAudioPlayback: false }, preferCurrentTab: false,
+      selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: 'exclude',
+    });
+    s.getVideoTracks().forEach((t) => t.stop());
+    if (!s.getAudioTracks().length) throw new Error('No audio was shared. Tick "Also share tab audio" in the picker.');
+    say('');
+    return s;
+  }
+}
+
+// ---------- recognition ----------
+function makeRecognizer() {
+  const r = new SR();
+  r.lang = ui.lang.value;
+  r.continuous = true;
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+  if ('processLocally' in r) r.processLocally = ui.local.checked;
+  // Off by default in the API; Chrome's Live Caption has it on. This is what adds ". , ?" and capitals.
+  if ('unspokenPunctuation' in r) r.unspokenPunctuation = ui.punct.checked;
+  if (bestQuality && ui.local.checked && 'quality' in r) r.quality = bestQuality;
+
+  r.onstart = () => { restartFails = 0; };
+  r.onresult = (ev) => {
+    let interim = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const res = ev.results[i];
+      const text = res[0].transcript.trim();
+      if (segStart === null) segStart = Date.now() - session.startedAt;
+      if (res.isFinal) {
+        if (text) addLine(text, segStart, Date.now() - session.startedAt, res[0].confidence);
+        segStart = null;
+      } else {
+        interim += res[0].transcript;
+      }
+    }
+    ui.interim.textContent = applyFixes(interim);
+    scheduleInterimTr(ui.interim.textContent);
+  };
+  r.onerror = (ev) => {
+    if (ev.error === 'no-speech' || ev.error === 'aborted') return;
+    console.warn('[LCS] recognition error', ev.error, ev.message);
+    if (['not-allowed', 'service-not-allowed', 'language-not-supported', 'audio-capture'].includes(ev.error)) {
+      say(`Recognition error: ${ev.error}${ev.message ? ' – ' + ev.message : ''}`);
+      stop();
+    }
+  };
+  r.onend = () => {
+    if (!running) return;
+    // Recognition stops after silences/timeouts; restart on the same track.
+    if (!track || track.readyState !== 'live') { say('Tab audio ended.'); stop(); return; }
+    restartFails++;
+    if (restartFails > 8) { say('Recognition keeps stopping; captioning halted. Try again.'); stop(); return; }
+    setTimeout(() => {
+      if (!running) return;
+      try { rec = makeRecognizer(); rec.start(track); } catch (e) { console.warn('[LCS] restart', e); }
+    }, Math.min(250 * restartFails, 2000));
+  };
+  return r;
+}
+
+async function start() {
+  say('');
+  if (!SR) return say('This Chrome has no SpeechRecognition.');
+  ui.startBtn.disabled = true;
+  ensureTranslator(); // inside the click, so a language-pack download is allowed
+  ensureLM();
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab) throw new Error('No active tab.');
+    stream = await captureTab(tab.id);
+    track = stream.getAudioTracks()[0];
+    track.addEventListener('ended', () => { if (running) { say('Tab audio ended.'); stop(); } });
+
+    session = {
+      id: 's' + Date.now(), title: tab.title || 'Untitled', url: tab.url || '',
+      lang: ui.lang.value, onDevice: ui.local.checked,
+      startedAt: Date.now(), lines: [],
+    };
+    ui.lines.textContent = ''; ui.interim.textContent = '';
+    segStart = null; restartFails = 0; running = true;
+    rec = makeRecognizer();
+    rec.start(track);
+    ui.stopBtn.disabled = false;
+    setStatus('● Recording', true);
+    showSettings(false, false); // give the transcript the room while recording
+    await persist();
+  } catch (e) {
+    console.error('[LCS]', e);
+    say(e.message || String(e));
+    cleanupAudio();
+    ui.startBtn.disabled = false;
+  }
+}
+
+function cleanupAudio() {
+  try { stream && stream.getTracks().forEach((t) => t.stop()); } catch {}
+  try { audioCtx && audioCtx.close(); } catch {}
+  stream = track = audioCtx = null;
+}
+
+async function stop() {
+  if (!running) return;
+  running = false;
+  // stop() flushes the last final result; wait for 'end' (max 1.5 s) before tearing down audio.
+  const r = rec;
+  if (r) {
+    await new Promise((res) => {
+      r.addEventListener('end', res, { once: true });
+      try { r.stop(); } catch { res(); }
+      setTimeout(res, 1500);
+    });
+  }
+  // Keep whatever was still mid-sentence.
+  const pending = ui.interim.textContent.trim();
+  if (pending && session) addLine(pending, segStart ?? 0, Date.now() - session.startedAt, null, true);
+  ui.interim.textContent = '';
+  clearInterimTr(); lastInterimTr = '';
+  rec = null;
+  cleanupAudio();
+  ui.stopBtn.disabled = true;
+  setStatus('Idle', false);
+  await trQueue;
+  await clsQueue;
+  await qaQueue;
+  if (session) { session.endedAt = Date.now(); await persist(); }
+  await fileQueue;
+  checkModel();
+  ui.startBtn.disabled = false;
+  renderHistory();
+}
+
+ui.startBtn.addEventListener('click', start);
+ui.stopBtn.addEventListener('click', stop);
+
+// ---------- text clean-up ----------
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function parseFixes(src) {
+  return src.split('\n').map((l) => l.split('=>')).filter((p) => p.length === 2 && p[0].trim())
+    .map(([from, to]) => {
+      const f = from.trim();
+      // Whole-word match where the edges are word characters; spaces in the rule also match ", " (e.g. "Claude, MD").
+      const body = escapeRe(f).replace(/\s+/g, '[\\s,]+');
+      const re = new RegExp((/^\w/.test(f) ? '\\b' : '') + body + (/\w$/.test(f) ? '\\b' : ''), 'gi');
+      return { re, to: to.trim() };
+    });
+}
+function applyFixes(text) {
+  for (const { re, to } of fixRules) text = text.replace(re, to);
+  return text;
+}
+function tidy(text) {
+  text = applyFixes(text.replace(/\s+/g, ' ').trim());
+  if (!text) return text;
+  text = text[0].toUpperCase() + text.slice(1);
+  // If the engine gave no ending punctuation, close the sentence.
+  if (ui.punct.checked && !/[.!?…:;"')\]]$/.test(text)) text += '.';
+  return text;
+}
+
+// ---------- translation (Chrome's on-device Translator API) ----------
+let translator = null, translatorKey = '', translatorPromise = null, trQueue = Promise.resolve();
+const baseLang = (l) => (l || 'en').split('-')[0].toLowerCase();
+const setTrStatus = (t) => { ui.trStatus.textContent = t || ''; };
+
+// Must first be called from a click/change handler: Chrome requires a user gesture to download a language pack.
+function ensureTranslator() {
+  if (!ui.tr.checked) return Promise.resolve(null);
+  if (!('Translator' in self)) { setTrStatus('Translator API is not available in this Chrome.'); return Promise.resolve(null); }
+  const src = baseLang((running && session && session.lang) || ui.lang.value), tgt = ui.trLang.value, key = `${src}>${tgt}`;
+  if (src === tgt) { setTrStatus(`Speech is already in "${tgt}" — nothing to translate.`); return Promise.resolve(null); }
+  if (key === translatorKey && translatorPromise) return translatorPromise;
+  try { translator && translator.destroy(); } catch {}
+  translator = null; translatorKey = key;
+  translatorPromise = (async () => {
+    const a = await Translator.availability({ sourceLanguage: src, targetLanguage: tgt });
+    if (a === 'unavailable') { setTrStatus(`No on-device translation for ${src} → ${tgt}.`); return null; }
+    if (a !== 'available') setTrStatus('Downloading translation model…');
+    const t = await Translator.create({
+      sourceLanguage: src, targetLanguage: tgt,
+      monitor(m) { m.addEventListener('downloadprogress', (e) => setTrStatus(`Downloading translation model… ${Math.round(e.loaded * 100)}%`)); },
+    });
+    if (translatorKey !== key) { t.destroy(); return null; }
+    translator = t;
+    setTrStatus(`Translating ${src} → ${tgt} on-device`);
+    return t;
+  })().catch((e) => {
+    showSettings(true, false);
+    setTrStatus('Translator: ' + e.message + (e.name === 'NotAllowedError' ? ' Click Start (or re-tick "Translate") to download it.' : ''));
+    if (translatorKey === key) { translatorKey = ''; translatorPromise = null; }
+    return null;
+  });
+  return translatorPromise;
+}
+
+// ---- real-time translation of the in-progress (interim) text ----
+// Throttled to one request per INTERIM_MS using the newest text; stale answers are dropped.
+const INTERIM_MS = 250;
+let interimGen = 0, interimTimer = null, pendingInterim = '', lastInterimTr = '';
+function scheduleInterimTr(text) {
+  pendingInterim = text;
+  if (!text || !ui.tr.checked || !translator) { clearInterimTr(); return; }
+  if (!interimTimer) interimTimer = setTimeout(runInterimTr, INTERIM_MS);
+}
+async function runInterimTr() {
+  interimTimer = null;
+  const text = pendingInterim, t = translator, gen = ++interimGen;
+  if (!text || !t) return;
+  try {
+    const out = await t.translate(text);
+    if (gen === interimGen && pendingInterim) { ui.interimTr.textContent = out; lastInterimTr = out; }
+  } catch (e) { /* the next update will retry */ }
+}
+function clearInterimTr() {
+  clearTimeout(interimTimer); interimTimer = null; interimGen++;
+  ui.interimTr.textContent = '';
+}
+
+function updateTrView() {
+  for (const el of [ui.lines, ui.lines.parentElement]) {
+    el.classList.toggle('no-tr', !ui.tr.checked);
+    el.classList.toggle('only', ui.tr.checked && ui.trMode.value === 'only');
+  }
+  ui.trLang.disabled = ui.trMode.disabled = !ui.tr.checked;
+  if (!ui.tr.checked) setTrStatus('');
+}
+
+function queueTranslation(line) {
+  paintTranslation(line, true);
+  trQueue = trQueue.then(async () => {
+    const t = await ensureTranslator();
+    if (t) {
+      try { line.translation = { lang: t.targetLanguage, text: await t.translate(line.text) }; }
+      catch (e) { console.warn('[LCS] translate', e); }
+    }
+    paintTranslation(line, false);
+    schedulePersist();
+  });
+  return trQueue;
+}
+
+function paintTranslation(line, pending) {
+  const p = ui.lines.querySelector(`.line[data-i="${line.i}"]`);
+  if (!p) return;
+  let div = p.querySelector('.trans');
+  if (!line.translation && !pending) { div && div.remove(); p.classList.remove('has-tr'); return; }
+  if (!div) { div = document.createElement('div'); div.className = 'trans'; p.insertBefore(div, p.querySelector('.answer')); }
+  div.classList.toggle('pending', !line.translation);
+  // While the final translation is computed, keep showing the last live one so the text doesn't flicker.
+  div.textContent = line.translation ? line.translation.text : (line._liveTr || 'translating…');
+  p.classList.toggle('has-tr', !!line.translation);
+}
+
+ui.tr.addEventListener('change', () => { updateTrView(); ensureTranslator(); });
+ui.trLang.addEventListener('change', ensureTranslator);
+ui.trMode.addEventListener('change', updateTrView);
+ui.lang.addEventListener('change', () => { if (!running) ensureTranslator(); });
+
+ui.trAllBtn.addEventListener('click', async () => {
+  if (!session || !session.lines.length) return say('Nothing to translate yet.');
+  if (!ui.tr.checked) { ui.tr.checked = true; updateTrView(); saveSettings(); }
+  const src = baseLang(session.lang);
+  if (src !== baseLang(ui.lang.value) && !running) { ui.lang.value = session.lang; saveSettings(); }
+  const t = await ensureTranslator();
+  if (!t) return;
+  const todo = session.lines.filter((l) => !l.translation || l.translation.lang !== t.targetLanguage);
+  todo.forEach((l) => { delete l.translation; queueTranslation(l); });
+  await trQueue;
+  await persist();
+  say(`Translated ${todo.length} line(s).`); setTimeout(() => say(''), 2500);
+});
+
+// ---------- answering questions (Chrome's Prompt API / Gemini Nano, on-device) ----------
+const QA_SYSTEM = 'You write replies for the user, who is listening to a live conversation, call or talk. The user is an experienced senior software engineer. ' +
+  'When a question comes up in the transcript, write the exact words the user could say back, in the first person ("I", "we"), speaking directly to the person who asked. ' +
+  'Never address the user, never call them by name, and never talk about "the user". ' +
+  'Sound like a confident senior engineer: practical, precise, calm, with correct technical terms. ' +
+  'Keep it SHORT: one sentence, two at most, under 25 words, like something said out loud in a meeting. No lists, no filler, no greetings. ' +
+  'Use the transcript as context first, then general engineering knowledge. ' +
+  'If you lack details, say what you will check first instead of asking for more information. Do not repeat the question.';
+const QA_CONTEXT_CHARS = 3000;
+let lmPromise = null, qaQueue = Promise.resolve();
+const answering = new WeakSet();
+const setQaStatus = (t) => { ui.qaStatus.textContent = t || ''; };
+
+// Must first be called from a click/change handler if the model still needs downloading.
+function ensureLM() {
+  if (!ui.qa.checked) return Promise.resolve(null);
+  if (!('LanguageModel' in self)) { setQaStatus('Prompt API (Gemini Nano) is not available in this Chrome.'); return Promise.resolve(null); }
+  if (lmPromise) return lmPromise;
+  lmPromise = (async () => {
+    const opts = { expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
+    const a = await LanguageModel.availability(opts);
+    if (a === 'unavailable') { setQaStatus('Gemini Nano is unavailable on this device.'); return null; }
+    setQaStatus(a === 'available' ? 'Loading Gemini Nano…' : 'Downloading Gemini Nano…');
+    const base = await LanguageModel.create({
+      ...opts,
+      initialPrompts: [{ role: 'system', content: (ui.qaPrompt.value.trim() || QA_SYSTEM) +
+        (ui.qaName.value.trim() ? ` The user's name is ${ui.qaName.value.trim()}; when someone says that name, they are talking to the user.` : '') }],
+      monitor(m) { m.addEventListener('downloadprogress', (e) => setQaStatus(`Downloading Gemini Nano… ${Math.round(e.loaded * 100)}%`)); },
+    });
+    setQaStatus('Gemini Nano ready (on-device). Answers can be wrong.');
+    return base;
+  })().catch((e) => {
+    lmPromise = null;
+    showSettings(true, false);
+    setQaStatus('Gemini Nano: ' + e.message + (e.name === 'NotAllowedError' ? ' Re-tick "Answer questions" to download it.' : ''));
+    return null;
+  });
+  return lmPromise;
+}
+
+// Rule-based detection. 'strong' = clearly a question/request; 'weak' = has a question word
+// (e.g. "...went down, who can fix it.") but could be a statement ("when we deployed it, it broke").
+const WH = /^(who|what|when|where|why|how|which|whose|whom)\b/;
+const AUX = /^(can|could|would|will|should|shall|do|does|did|is|are|was|were|have|has|may|might)\s+(you|we|i|someone|anyone|somebody|anybody|they|he|she|it|there|this|that|our|your)\b/;
+const REQ = /^(please|let me know|tell me|any (ideas|thoughts|questions|suggestions)|thoughts on|what about|how about)\b/;
+function questionStrength(text) {
+  if (/\?["')\]]?\s*$/.test(text)) return 'strong';
+  const clauses = text.toLowerCase().split(/[.,;:!?—–]+\s*|\s+-\s+|\s+(?:and|but|so|then)\s+/).map((c) => c.trim()).filter(Boolean);
+  let weak = false;
+  for (const c of clauses) {
+    if (AUX.test(c) || REQ.test(c)) return 'strong';
+    if (WH.test(c) && c.split(/\s+/).length >= 3) weak = true;
+  }
+  return weak ? 'weak' : null;
+}
+function isQuestion(text) { return questionStrength(text) === 'strong'; }
+
+// AI detection (Gemini Nano with a JSON-schema constrained answer) for lines the rules are unsure about.
+const CLS_SYSTEM = 'You classify single lines from a live speech transcript. Decide if the line asks something or requests something ' +
+  'that the listener is expected to reply to or act on (a question, even without a question mark; a request like "can someone fix it"; ' +
+  'a call for help or an opinion). Statements, narration and rhetorical filler are not.';
+const CLS_SCHEMA = { type: 'object', properties: { needsReply: { type: 'boolean' } }, required: ['needsReply'], additionalProperties: false };
+let clsPromise = null, clsQueue = Promise.resolve();
+async function aiNeedsReply(text) {
+  if (!(await ensureLM())) return false;
+  if (!clsPromise) {
+    clsPromise = LanguageModel.create({
+      expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }],
+      initialPrompts: [{ role: 'system', content: CLS_SYSTEM }],
+    }).catch((e) => { clsPromise = null; throw e; });
+  }
+  const s = await (await clsPromise).clone();
+  try { return JSON.parse(await s.prompt(`Line: "${text}"`, { responseConstraint: CLS_SCHEMA })).needsReply === true; }
+  catch (e) { console.warn('[LCS] classify', e); return false; }
+  finally { s.destroy(); }
+}
+
+// Called for every new line while "Answer questions" is on.
+function detectAndAnswer(line, s = session) {
+  const answerIt = () => {
+    paintAnswer(line);
+    if (ui.qaMode.value === 'auto') answerLine(line, s);
+    if (s === session) schedulePersist();
+  };
+  const strength = questionStrength(line.text);
+  if (strength === 'strong') { line.question = true; answerIt(); return; }
+  if (!ui.qaSmart.checked) { if (strength === 'weak') { line.question = true; answerIt(); } return; }
+  if (line.text.split(/\s+/).length < 3) return;
+  clsQueue = clsQueue.then(async () => {
+    if (await aiNeedsReply(line.text)) { line.question = true; line.detectedBy = 'ai'; answerIt(); }
+  });
+}
+
+function answerLine(line, s = session) {
+  if (line.answer || answering.has(line)) return qaQueue;
+  answering.add(line);
+  paintAnswer(line, '');
+  qaQueue = qaQueue.then(async () => {
+    const base = await ensureLM();
+    if (!base) { answering.delete(line); paintAnswer(line); return; }
+    let ctx = '';
+    for (let k = line.i - 1; k >= 0 && ctx.length < QA_CONTEXT_CHARS; k--) ctx = s.lines[k].text + '\n' + ctx;
+    const prompt = `Transcript so far:\n"""\n${ctx.slice(-QA_CONTEXT_CHARS)}\n"""\n\nQuestion just asked: ${line.text}\n\nWrite the user's reply (first person, spoken to the asker):`;
+    let out = '';
+    const lm = await base.clone();
+    try {
+      for await (const chunk of lm.promptStreaming(prompt)) { out += chunk; paintAnswer(line, out); }
+      out = out.trim();
+      line.answer = { text: out, model: 'gemini-nano', at: new Date().toISOString() };
+      if (ui.tr.checked) {
+        const t = await ensureTranslator();
+        if (t) { try { line.answer.translation = { lang: t.targetLanguage, text: await t.translate(out) }; } catch {} }
+      }
+    } catch (e) {
+      console.warn('[LCS] answer', e);
+      out = '';
+      setQaStatus('Gemini Nano: ' + e.message);
+    } finally { lm.destroy(); answering.delete(line); }
+    paintAnswer(line);
+    if (line.answer) {
+      if (s === session) schedulePersist();
+      if (fileHandle) appendToFile({ i: line.i, type: 'answer', question: line.text, answer: line.answer }, s);
+    }
+  });
+  return qaQueue;
+}
+
+// streaming: text while generating; undefined: final state from line.answer (or the "Answer" button).
+function paintAnswer(line, streaming) {
+  const p = ui.lines.querySelector(`.line[data-i="${line.i}"]`);
+  if (!p) return;
+  p.querySelector('.askBtn')?.remove();
+  let box = p.querySelector('.answer');
+  if (streaming === undefined && !line.answer) {
+    box && box.remove();
+    if (ui.qa.checked) {
+      // Question lines always show the button; every other line shows it on hover.
+      const b = document.createElement('button');
+      b.className = 'askBtn' + (line.question ? '' : ' hover'); b.textContent = 'Answer';
+      b.onclick = () => answerLine(line); // a click also allows the model download
+      p.querySelector('.orig').after(b);
+    }
+    return;
+  }
+  if (!box) { box = document.createElement('div'); box.className = 'answer'; p.appendChild(box); }
+  const a = line.answer;
+  box.classList.toggle('pending', streaming !== undefined);
+  box.classList.toggle('has-atr', !!(a && a.translation));
+  box.innerHTML = '<span class="tag">Me</span><span class="aorig"></span>';
+  box.querySelector('.aorig').textContent = streaming !== undefined ? (streaming || 'thinking…') : a.text;
+  if (a && a.translation) {
+    const d = document.createElement('div'); d.className = 'atr'; d.textContent = a.translation.text; box.appendChild(d);
+  }
+}
+
+// Editing the system prompt rebuilds the model session (after a short pause in typing).
+let promptTimer = null;
+function systemPromptChanged() {
+  clearTimeout(promptTimer);
+  promptTimer = setTimeout(async () => {
+    saveSettings();
+    const old = lmPromise; lmPromise = null;
+    if (old) { const b = await old; try { b && b.destroy(); } catch {} }
+    if (ui.qa.checked) ensureLM();
+  }, 800);
+}
+ui.qaPrompt.addEventListener('input', systemPromptChanged);
+ui.qaName.addEventListener('input', systemPromptChanged);
+ui.qaPromptReset.addEventListener('click', () => { ui.qaPrompt.value = QA_SYSTEM; systemPromptChanged(); });
+
+ui.qa.addEventListener('change', () => {
+  if (ui.qa.checked) ensureLM(); else setQaStatus('');
+  session && session.lines.forEach((l) => { if (!l.answer) paintAnswer(l); });
+});
+
+// ---------- collapsible settings ----------
+function showSettings(open, remember = true) {
+  ui.settings.classList.toggle('collapsed', !open);
+  ui.settingsBtn.setAttribute('aria-expanded', String(open));
+  ui.settingsArrow.textContent = open ? '▴' : '▾';
+  if (remember) chrome.storage.local.set({ settingsOpen: open });
+}
+ui.settingsBtn.addEventListener('click', () => showSettings(ui.settings.classList.contains('collapsed')));
+ui.summary.addEventListener('click', () => showSettings(true));
+function updateSummary() {
+  const opt = (sel) => sel.options[sel.selectedIndex]?.text || sel.value;
+  let s = opt(ui.lang);
+  if (ui.tr.checked) s += ` → ${opt(ui.trLang)} · ${ui.trMode.value === 'only' ? 'translation only' : 'both'}`;
+  if (ui.qa.checked) s += ' · Q&A';
+  if (!ui.local.checked) s += ' · server';
+  if (fileHandle) s += ` · ${fileHandle.name}`;
+  ui.summary.textContent = s;
+  ui.summary.title = s + ' — click to edit settings';
+}
+ui.settings.addEventListener('change', updateSummary);
+
+// ---------- settings ----------
+async function loadSettings() {
+  const { settings = {} } = await chrome.storage.local.get('settings');
+  if (settings.lang) ui.lang.value = settings.lang;
+  if (typeof settings.local === 'boolean') ui.local.checked = settings.local;
+  if (typeof settings.punct === 'boolean') ui.punct.checked = settings.punct;
+  if (typeof settings.tr === 'boolean') ui.tr.checked = settings.tr;
+  if (settings.trLang) ui.trLang.value = settings.trLang;
+  if (settings.trMode) ui.trMode.value = settings.trMode;
+  if (typeof settings.qa === 'boolean') ui.qa.checked = settings.qa;
+  if (settings.qaMode) ui.qaMode.value = settings.qaMode;
+  if (typeof settings.qaSmart === 'boolean') ui.qaSmart.checked = settings.qaSmart;
+  ui.qaPrompt.value = settings.qaPrompt || QA_SYSTEM;
+  ui.qaName.value = settings.qaName || '';
+  updateTrView();
+  updateSummary();
+  const { settingsOpen = true } = await chrome.storage.local.get('settingsOpen');
+  showSettings(settingsOpen, false);
+  if (ui.qa.checked) ensureLM();
+  if (ui.tr.checked) ensureTranslator(); // works without a click if the language pack is already installed
+  ui.fixes.value = settings.fixes ?? '';
+  fixRules = parseFixes(ui.fixes.value);
+}
+function saveSettings() {
+  fixRules = parseFixes(ui.fixes.value);
+  updateSummary();
+  chrome.storage.local.set({ settings: {
+    lang: ui.lang.value, local: ui.local.checked, punct: ui.punct.checked, fixes: ui.fixes.value,
+    tr: ui.tr.checked, trLang: ui.trLang.value, trMode: ui.trMode.value,
+    qa: ui.qa.checked, qaMode: ui.qaMode.value, qaSmart: ui.qaSmart.checked,
+    qaPrompt: ui.qaPrompt.value.trim() === QA_SYSTEM ? '' : ui.qaPrompt.value,
+    qaName: ui.qaName.value.trim(),
+  } });
+}
+[ui.lang, ui.local, ui.punct, ui.tr, ui.trLang, ui.trMode, ui.qa, ui.qaMode, ui.qaSmart].forEach((el) => el.addEventListener('change', saveSettings));
+ui.fixes.addEventListener('input', saveSettings);
+
+// ---------- lines ----------
+function addLine(raw, start, end, confidence, partial = false) {
+  const text = tidy(raw);
+  if (!text) return;
+  const line = {
+    i: session.lines.length, start, end,
+    at: new Date(session.startedAt + start).toISOString(),
+    text, ...(text !== raw ? { raw } : {}),
+    ...(confidence ? { confidence: +confidence.toFixed(3) } : {}), ...(partial ? { partial } : {}),
+  };
+  session.lines.push(line);
+  renderLine(line);
+  if (ui.qa.checked) detectAndAnswer(line);
+  schedulePersist();
+  const s = session;
+  if (ui.tr.checked) {
+    if (lastInterimTr) Object.defineProperty(line, '_liveTr', { value: lastInterimTr }); // not saved
+    lastInterimTr = '';
+    clearInterimTr();
+    // The file line is written once its translation is ready (order is preserved by the queue).
+    queueTranslation(line).then(() => { if (fileHandle) appendToFile(line, s); });
+  } else if (fileHandle) {
+    appendToFile(line, s);
+  }
+}
+
+function renderLine(line) {
+  const p = document.createElement('p');
+  p.className = 'line';
+  p.dataset.i = line.i;
+  const t = document.createElement('time');
+  t.textContent = shortClock(line.start);
+  const orig = document.createElement('span');
+  orig.className = 'orig';
+  orig.textContent = line.text;
+  p.append(t, orig);
+  ui.lines.appendChild(p);
+  if (line.translation) paintTranslation(line, false);
+  if (line.answer || ui.qa.checked) paintAnswer(line);
+  const box = ui.lines.parentElement;
+  box.scrollTop = box.scrollHeight;
+}
+
+// ---------- persistence (chrome.storage.local) ----------
+function schedulePersist() { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 600); }
+async function persist() {
+  if (!session) return;
+  clearTimeout(saveTimer);
+  const { index = [] } = await chrome.storage.local.get('index');
+  const meta = { id: session.id, title: session.title, url: session.url, startedAt: session.startedAt, count: session.lines.length };
+  const i = index.findIndex((x) => x.id === session.id);
+  if (i >= 0) index[i] = meta; else index.unshift(meta);
+  await chrome.storage.local.set({ index, [session.id]: session });
+}
+
+// ---------- live file (File System Access API) ----------
+ui.fileBtn.addEventListener('click', async () => {
+  try {
+    const d = new Date();
+    fileHandle = await window.showSaveFilePicker({
+      suggestedName: `captions-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.jsonl`,
+      types: [{ description: 'JSON Lines', accept: { 'application/jsonl': ['.jsonl'] } }],
+    });
+    ui.fileName.textContent = '→ ' + fileHandle.name;
+    updateSummary();
+    if (session && running) session.lines.forEach((l) => appendToFile(l, session));
+  } catch (e) {
+    if (e.name !== 'AbortError') say('Could not open file: ' + e.message);
+  }
+});
+
+function appendToFile(line, s) {
+  const h = fileHandle;
+  const record = JSON.stringify({ session: s.id, title: s.title, url: s.url, lang: s.lang, ...line }) + '\n';
+  fileQueue = fileQueue.then(async () => {
+    const size = (await h.getFile()).size;
+    const w = await h.createWritable({ keepExistingData: true });
+    await w.seek(size);
+    await w.write(record);
+    await w.close();
+  }).catch((e) => { console.error('[LCS] file write', e); say('File write failed: ' + e.message); });
+}
+
+// ---------- export ----------
+// TXT / SRT / Copy follow the on-screen view: original, translation only, or both (original on top).
+const viewMode = () => (ui.tr.checked ? ui.trMode.value : 'orig');
+function lineBody(l, mode, sep = '\n') {
+  const tr = l.translation && l.translation.text;
+  if (!tr || mode === 'orig') return l.text;
+  return mode === 'only' ? tr : l.text + sep + tr;
+}
+function formatSession(s, fmt, mode = viewMode()) {
+  const L = s.lines;
+  if (fmt === 'json') return JSON.stringify(s, null, 2);
+  if (fmt === 'jsonl') return L.map((l) => JSON.stringify({ session: s.id, ...l })).join('\n') + '\n';
+  if (fmt === 'srt') {
+    return L.map((l, k) => {
+      const end = Math.max(l.end, l.start + 800);
+      return `${k + 1}\n${clock(l.start, ',')} --> ${clock(end, ',')}\n${lineBody(l, mode)}\n`;
+    }).join('\n');
+  }
+  const head = `${s.title}\n${s.url}\nStarted ${new Date(s.startedAt).toLocaleString()} · ${s.lang}\n\n`;
+  const ans = (l) => {
+    if (!l.answer) return '';
+    const a = l.answer, tr = a.translation && a.translation.text;
+    const body = !tr || mode === 'orig' ? a.text : mode === 'only' ? tr : a.text + '\n               ' + tr;
+    return '\n           Me: ' + body;
+  };
+  return head + L.map((l) => `[${shortClock(l.start)}] ${lineBody(l, mode, '\n           ')}${ans(l)}`).join('\n') + '\n';
+}
+
+function download(s, fmt) {
+  if (!s || !s.lines.length) return say('Nothing to export yet.');
+  const mime = { txt: 'text/plain', srt: 'application/x-subrip', json: 'application/json', jsonl: 'application/jsonl' }[fmt];
+  const blob = new Blob([formatSession(s, fmt)], { type: mime + ';charset=utf-8' });
+  const a = document.createElement('a');
+  const d = new Date(s.startedAt);
+  a.href = URL.createObjectURL(blob);
+  a.download = `${safeName(s.title)} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}.${fmt}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+document.querySelectorAll('.actions [data-fmt]').forEach((b) => b.addEventListener('click', () => download(session, b.dataset.fmt)));
+ui.copyBtn.addEventListener('click', async () => {
+  if (!session || !session.lines.length) return say('Nothing to copy yet.');
+  await navigator.clipboard.writeText(session.lines.map((l) => lineBody(l, viewMode())).join('\n'));
+  ui.copyBtn.textContent = 'Copied'; setTimeout(() => (ui.copyBtn.textContent = 'Copy'), 1200);
+});
+
+// ---------- history ----------
+async function renderHistory() {
+  const { index = [] } = await chrome.storage.local.get('index');
+  ui.history.textContent = '';
+  if (!index.length) { ui.history.innerHTML = '<li class="muted">No saved sessions yet.</li>'; return; }
+  for (const m of index) {
+    const li = document.createElement('li');
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.title = m.url;
+    meta.textContent = `${new Date(m.startedAt).toLocaleString()} · ${m.count} lines · ${m.title}`;
+    const btns = document.createElement('span');
+    const mk = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; btns.append(b); return b; };
+    const load = async () => (await chrome.storage.local.get(m.id))[m.id];
+    mk('Open', async () => {
+      if (running) return say('Stop recording first.');
+      session = await load(); ui.lines.textContent = ''; session.lines.forEach(renderLine);
+    });
+    mk('TXT', async () => download(await load(), 'txt'));
+    mk('SRT', async () => download(await load(), 'srt'));
+    mk('JSON', async () => download(await load(), 'json'));
+    const del = mk('Del', async () => {
+      if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Sure?'; setTimeout(() => { del.dataset.armed = ''; del.textContent = 'Del'; }, 2500); return; }
+      if (running && session && session.id === m.id) return say('Cannot delete the session being recorded.');
+      const { index: idx = [] } = await chrome.storage.local.get('index');
+      await chrome.storage.local.set({ index: idx.filter((x) => x.id !== m.id) });
+      await chrome.storage.local.remove(m.id);
+      renderHistory();
+    });
+    li.append(meta, btns);
+    ui.history.appendChild(li);
+  }
+}
+
+window.addEventListener('pagehide', () => { if (running) { running = false; persist(); cleanupAudio(); } });
+
+loadSettings().then(checkModel);
+renderHistory();
