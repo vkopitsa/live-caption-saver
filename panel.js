@@ -10,7 +10,7 @@ const ui = {
   status: $('status'), lang: $('lang'), local: $('local'), model: $('model'), modelText: $('modelText'),
   installBtn: $('installBtn'), startBtn: $('startBtn'), stopBtn: $('stopBtn'),
   lines: $('lines'), interim: $('interim'), copyBtn: $('copyBtn'),
-  history: $('history'), msg: $('msg'), punct: $('punct'), fixes: $('fixes'),
+  history: $('history'), msg: $('msg'), punct: $('punct'), autoScroll: $('autoScroll'), fixes: $('fixes'),
   settings: $('settings'), settingsBtn: $('settingsBtn'), settingsArrow: $('settingsArrow'), summary: $('summary'),
   interimTr: $('interimTr'), qa: $('qa'), qaMode: $('qaMode'), qaSmart: $('qaSmart'), qaPrompt: $('qaPrompt'), qaDetect: $('qaDetect'), qaPromptReset: $('qaPromptReset'), qaTpl: $('qaTpl'), qaTplNew: $('qaTplNew'), qaTplDel: $('qaTplDel'),
   qaTplNewRow: $('qaTplNewRow'), qaTplName: $('qaTplName'), qaTplSave: $('qaTplSave'), qaTplCancel: $('qaTplCancel'), qaStatus: $('qaStatus'), tr: $('tr'), trLang: $('trLang'), trMode: $('trMode'), trStatus: $('trStatus'), trAllBtn: $('trAllBtn'),
@@ -714,6 +714,7 @@ async function loadSettings() {
   if (typeof settings.qa === 'boolean') ui.qa.checked = settings.qa;
   if (settings.qaMode) ui.qaMode.value = settings.qaMode;
   if (typeof settings.qaSmart === 'boolean') ui.qaSmart.checked = settings.qaSmart;
+  if (typeof settings.autoScroll === 'boolean') ui.autoScroll.checked = settings.autoScroll;
   qaCustom = Array.isArray(settings.qaCustom) ? settings.qaCustom : [];
   qaTplEdits = {};
   for (const [id, e] of Object.entries(settings.qaTplEdits || {})) qaTplEdits[id] = typeof e === 'string' ? { text: e } : e; // older format: text only
@@ -740,11 +741,11 @@ function saveSettings() {
   chrome.storage.local.set({ settings: {
     lang: ui.lang.value, local: ui.local.checked, punct: ui.punct.checked, fixes: ui.fixes.value,
     tr: ui.tr.checked, trLang: ui.trLang.value, trMode: ui.trMode.value,
-    qa: ui.qa.checked, qaMode: ui.qaMode.value, qaSmart: ui.qaSmart.checked,
+    qa: ui.qa.checked, qaMode: ui.qaMode.value, qaSmart: ui.qaSmart.checked, autoScroll: ui.autoScroll.checked,
     qaTpl: ui.qaTpl.value, qaTplEdits, qaCustom,
   } });
 }
-[ui.lang, ui.local, ui.punct, ui.tr, ui.trLang, ui.trMode, ui.qa, ui.qaMode, ui.qaSmart].forEach((el) => el.addEventListener('change', saveSettings));
+[ui.lang, ui.local, ui.punct, ui.tr, ui.trLang, ui.trMode, ui.qa, ui.qaMode, ui.qaSmart, ui.autoScroll].forEach((el) => el.addEventListener('change', saveSettings));
 ui.fixes.addEventListener('input', saveSettings);
 
 // ---------- lines ----------
@@ -782,9 +783,16 @@ function renderLine(line) {
   ui.lines.appendChild(p);
   if (line.translation) paintTranslation(line, false);
   if (line.answer || ui.qa.checked) paintAnswer(line);
-  const box = ui.lines.parentElement;
-  box.scrollTop = box.scrollHeight;
 }
+
+// ---------- auto-scroll ----------
+// While recording, keep the bottom of the transcript in view: new lines, the in-progress text,
+// translations and streaming answers all change the DOM, so one observer covers them.
+const liveBox = ui.lines.parentElement;
+const scrollToEnd = () => { liveBox.scrollTop = liveBox.scrollHeight; };
+new MutationObserver(() => { if (running && ui.autoScroll.checked) scrollToEnd(); })
+  .observe(liveBox, { childList: true, subtree: true, characterData: true });
+ui.autoScroll.addEventListener('change', () => { if (running && ui.autoScroll.checked) scrollToEnd(); });
 
 // ---------- persistence (chrome.storage.local) ----------
 function schedulePersist() { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 600); }

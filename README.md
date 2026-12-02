@@ -70,6 +70,7 @@ Each row also has **TXT**, **SRT**, **JSON** and **Del** buttons. Stop recording
 | **Language** | Speech language: English (US/UK), Spanish, French, German, Italian, Portuguese (BR), Japanese, Korean, Chinese, Hindi |
 | **On-device only** | On by default. Untick to use Google's speech server for languages with no local model |
 | **Auto punctuation** | Asks the engine for `.` `,` `?` and capitals |
+| **Auto-scroll** | On by default. While recording, keeps the newest line, translation and answer in view. Untick it to scroll back and read without being pulled down |
 | **Word fixes** | One rule per line, `heard => correct`, applied to new lines. The original text is kept as `raw` |
 | **Translate to** | Translates each finished line on-device, and the in-progress line about 4 times a second. Show **Original + translation** or **Translation only**. **Translate all** translates an older session |
 | **Answer questions** | Gemini Nano drafts a short first-person reply to questions heard in the transcript, **Automatically** or **When I click "Answer"**. **Smart question detection** lets the model catch questions without a `?`. The AI instructions (system prompt) are editable |
