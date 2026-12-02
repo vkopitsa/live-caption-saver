@@ -42,7 +42,7 @@ FEATURES
 HOW TO USE
 1. Open the tab with audio and click the extension icon.
 2. The first time, click "Download speech model".
-3. Click "Start captioning this tab".
+3. Click "Start".
 4. Click "Stop". The session is saved under "Saved sessions".
 
 REQUIREMENTS
@@ -51,10 +51,13 @@ Desktop Chrome 139 or later. Translation and question answering need Chrome's bu
 Open source (MIT): <GITHUB_REPO_URL>
 ```
 
-**Graphic assets to prepare** (not in this repo yet):
+**Graphic assets:**
 - Store icon 128×128: `icons/128.png` (the manifest icon; the 128 icon should have about 16 px of transparent padding).
-- At least 1 screenshot, 1280×800 or 640×400 (up to 5). Suggested: side panel captioning a video; saved sessions list; translation view; export buttons.
-- Small promo tile 440×280 (optional but recommended).
+- Screenshots, 1280×800 PNG, ready to upload in this order:
+  1. `store/screenshots/translation-answers.png`: captions, Spanish translation and AI answers
+  2. `store/screenshots/translation-chinese.png`: on-device translation to Chinese
+  3. `store/screenshots/settings.png`: settings panel
+- Still to make: small promo tile 440×280 (optional but recommended).
 
 **Official URL / Homepage:** `<GITHUB_REPO_URL>`
 **Support URL:** `<GITHUB_REPO_URL>/issues`
@@ -73,7 +76,7 @@ Live Caption Saver captions the audio of a browser tab the user chooses, using C
 
 | Permission | Justification |
 |---|---|
-| `tabCapture` | Captures the audio of the tab the user chooses, only after they click "Start captioning this tab", so it can be turned into captions. The audio is played back so the tab stays audible. Audio is not stored. |
+| `tabCapture` | Captures the audio of the tab the user chooses, only after they click "Start", so it can be turned into captions. The audio is played back so the tab stays audible. Audio is not stored. |
 | `activeTab` | Reads the title and URL of the tab being captioned when the user starts captioning, to label the saved session. |
 | `sidePanel` | The extension's whole interface is a side panel that opens when the user clicks the toolbar icon. |
 | `storage` | Saves the user's settings and caption sessions locally in chrome.storage.local. |
@@ -107,7 +110,7 @@ Certify all three:
 ```
 1. Open any tab with speech audio (e.g. a YouTube talk).
 2. Click the toolbar icon. The side panel opens.
-3. Click "Download speech model" (first run only), then "Start captioning this tab".
+3. Click "Download speech model" (first run only), then "Start".
 4. Captions appear in the panel. Click "Stop"; the session appears under "Saved sessions". Use TXT/SRT/JSON to export.
 No account or login is needed.
 ```

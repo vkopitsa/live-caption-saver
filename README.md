@@ -11,6 +11,20 @@ Live Caption in Chrome shows captions and then they are gone. This extension kee
 - **Translates** each line on-device with Chrome's built-in Translator.
 - **Answers questions** heard in a call or talk with Chrome's on-device Gemini Nano.
 
+## Screenshots
+
+**Captioning a video with live Spanish translation and suggested answers** (red "Me" lines are Gemini Nano's replies to questions it heard):
+
+![Captions with Spanish translation and AI answers](docs/screenshots/translation-answers.webp)
+
+**On-device translation to Chinese:**
+
+![Captions translated to Chinese](docs/screenshots/translation-chinese.webp)
+
+**Settings panel before the first run:**
+
+![Settings panel](docs/screenshots/settings.webp)
+
 ## Requirements
 
 - Desktop Chrome **139 or later** (Windows, macOS, Linux, ChromeOS).
@@ -34,7 +48,7 @@ _Coming soon._
 
 1. Go to the tab that is playing audio and click the extension icon. The side panel opens.
 2. The first time only, click **Download speech model**.
-3. Click **Start captioning this tab**. The tab stays audible.
+3. Click **Start**. The tab stays audible.
    - If Chrome shows a share picker instead, choose the tab and keep **Also share tab audio** ticked.
 4. Optional: click **Also write to a file…** to append each line to a `.jsonl` file as it arrives.
 5. Click **Stop**. The session is saved. Open past sessions under **Saved sessions**.
@@ -93,7 +107,8 @@ manifest.json    Manifest V3
 background.js    Opens the side panel on toolbar click
 panel.html/css/js  Side panel UI, capture, recognition, storage, export
 icons/           Toolbar and store icons
-store/           Chrome Web Store listing text
+docs/screenshots/  Screenshots used in this README
+store/           Chrome Web Store listing text and 1280×800 store screenshots
 scripts/package.sh  Builds the upload zip into dist/
 ```
 

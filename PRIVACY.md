@@ -20,7 +20,7 @@ Live Caption Saver is a Chrome extension that turns the audio of a browser tab i
 | Translations and AI answers you turn on | Shown next to each line | `chrome.storage.local` on your device |
 | Settings (language, word fixes, optional name, AI instructions) | Remembers your choices | `chrome.storage.local` on your device |
 
-Audio is captured only after you click the toolbar icon and press **Start captioning this tab**, and only from that tab. Capturing stops when you press **Stop**, close the panel, or the tab's audio ends.
+Audio is captured only after you click the toolbar icon and press **Start**, and only from that tab. Capturing stops when you press **Stop**, close the panel, or the tab's audio ends.
 
 ## Where data can go
 
