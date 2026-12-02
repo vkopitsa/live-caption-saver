@@ -175,6 +175,7 @@ async function start() {
       startedAt: Date.now(), lines: [],
     };
     ui.lines.textContent = ''; ui.interim.textContent = ''; renderChat();
+    viewing.classList.add('hidden');
     segStart = null; restartFails = 0; running = true;
     rec = makeRecognizer();
     rec.start(track);
@@ -861,9 +862,15 @@ async function renderHistory() {
     const btns = document.createElement('span');
     const mk = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; btns.append(b); return b; };
     const load = async () => (await chrome.storage.local.get(m.id))[m.id];
-    mk('Open', async () => {
+    li.dataset.id = m.id;
+    li.title = 'Click to open this session' + (m.url ? '\n' + m.url : '');
+    li.classList.toggle('active', !!session && session.id === m.id);
+    li.addEventListener('click', async (e) => {
+      if (e.target.closest('button')) return; // TXT / SRT / JSON / Del
       if (running) return say('Stop recording first.');
-      session = await load(); ui.lines.textContent = ''; session.lines.forEach(renderLine); renderChat();
+      const s = await load();
+      if (!s) return say('This session could not be loaded.');
+      showSession(s, true);
     });
     mk('TXT', async () => download(await load(), 'txt'));
     mk('SRT', async () => download(await load(), 'srt'));
@@ -874,12 +881,40 @@ async function renderHistory() {
       const { index: idx = [] } = await chrome.storage.local.get('index');
       await chrome.storage.local.set({ index: idx.filter((x) => x.id !== m.id) });
       await chrome.storage.local.remove(m.id);
+      if (session && session.id === m.id) closeSession();
       renderHistory();
     });
     li.append(meta, btns);
     ui.history.appendChild(li);
   }
 }
+
+// Show a session in the main view. saved = opened from "Saved sessions" (not the live recording).
+const viewing = $('viewing');
+function showSession(s, saved = false) {
+  session = s;
+  ui.lines.textContent = ''; ui.interim.textContent = ''; ui.interimTr.textContent = '';
+  s.lines.forEach(renderLine);
+  ui.lines.parentElement.scrollTop = 0;
+  renderChat();
+  viewing.classList.toggle('hidden', !saved);
+  if (saved) {
+    $('viewingText').textContent = `Saved session · ${new Date(s.startedAt).toLocaleString()} · ${s.lines.length} lines · ${s.title}`;
+    viewing.title = s.url || '';
+    $('historyBox').open = false; // give the transcript (and Ask AI) the room
+    say('');
+  }
+  ui.history.querySelectorAll('li[data-id]').forEach((li) => li.classList.toggle('active', li.dataset.id === s.id));
+}
+function closeSession() {
+  if (running) return;
+  session = null;
+  ui.lines.textContent = ''; ui.interim.textContent = ''; ui.interimTr.textContent = '';
+  renderChat();
+  viewing.classList.add('hidden');
+  ui.history.querySelectorAll('li.active').forEach((li) => li.classList.remove('active'));
+}
+$('viewingClose').addEventListener('click', closeSession);
 
 window.addEventListener('pagehide', () => { if (running) { running = false; persist(); cleanupAudio(); } });
 

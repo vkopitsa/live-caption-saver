@@ -87,6 +87,11 @@
       </div>
   </section>
 
+  <div id="viewing" class="viewing hidden">
+    <span id="viewingText"></span>
+    <button id="viewingClose" class="small" title="Close this saved session">✕ Close</button>
+  </div>
+
   <section class="live">
     <div id="lines" class="lines"></div>
     <div id="interim" class="interim"></div>
@@ -122,7 +127,7 @@
   </section>
 
   <details id="historyBox">
-    <summary>Saved sessions</summary>
+    <summary>Saved sessions <span class="muted">· click one to open it</span></summary>
     <ul id="history"></ul>
   </details>
 

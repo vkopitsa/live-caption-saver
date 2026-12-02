@@ -51,6 +51,11 @@ details ul { list-style: none; padding: 0; margin: 6px 0 0; max-height: 200px; o
 details li { display: flex; justify-content: space-between; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--bd); }
 details li .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 details li button { padding: 2px 6px; font-size: 11px; }
+#history li[data-id] { cursor: pointer; border-radius: 6px; padding: 4px 6px; }
+#history li[data-id]:hover { background: #8882; }
+#history li.active { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.viewing { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 12px; background: color-mix(in srgb, var(--accent) 18%, transparent); border: 1px solid var(--accent); }
+.viewing span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fixes { margin-bottom: 6px; }
 .fixes p { margin: 4px 0; }
 .fixes .name { margin: 4px 0 6px; font-size: 12px; }

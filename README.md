@@ -53,7 +53,16 @@ _Coming soon._
    - If Chrome shows a share picker instead, choose the tab and keep **Also share tab audio** ticked.
 4. Optional: click **Also write to a file…** to append each line to a `.jsonl` file as it arrives.
 5. Optional: click **✦ Ask AI** to open a chat and ask questions about the transcript, during or after recording.
-6. Click **Stop**. The session is saved. Open past sessions under **Saved sessions**.
+6. Click **Stop**. The session is saved. To come back to it later, click it under **Saved sessions**.
+
+### Saved sessions
+
+Open **Saved sessions** and click any session to load it into the main view. A bar above the transcript shows which session you are viewing. Click **✕ Close** to clear the view. With a saved session loaded you can:
+
+- click **✦ Ask AI** to ask questions about it (its earlier chat comes back too)
+- export it, or translate it with **Translate all**
+
+Each row also has **TXT**, **SRT**, **JSON** and **Del** buttons. Stop recording before opening another session.
 
 ## Features
 
