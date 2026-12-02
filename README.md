@@ -10,6 +10,7 @@ Live Caption in Chrome shows captions and then they are gone. This extension kee
 - **Exports** to TXT, SRT subtitles, JSON and JSONL, or writes a live `.jsonl` file as lines arrive.
 - **Translates** each line on-device with Chrome's built-in Translator.
 - **Answers questions** heard in a call or talk with Chrome's on-device Gemini Nano.
+- **Ask AI**: chat with Gemini Nano about the transcript ("summarize this", "what did they decide?"), on-device.
 
 ## Screenshots
 
@@ -51,7 +52,8 @@ _Coming soon._
 3. Click **Start**. The tab stays audible.
    - If Chrome shows a share picker instead, choose the tab and keep **Also share tab audio** ticked.
 4. Optional: click **Also write to a file…** to append each line to a `.jsonl` file as it arrives.
-5. Click **Stop**. The session is saved. Open past sessions under **Saved sessions**.
+5. Optional: click **✦ Ask AI** to open a chat and ask questions about the transcript, during or after recording.
+6. Click **Stop**. The session is saved. Open past sessions under **Saved sessions**.
 
 ## Features
 
@@ -63,12 +65,15 @@ _Coming soon._
 | **Word fixes** | One rule per line, `heard => correct`, applied to new lines. The original text is kept as `raw` |
 | **Translate to** | Translates each finished line on-device, and the in-progress line about 4 times a second. Show **Original + translation** or **Translation only**. **Translate all** translates an older session |
 | **Answer questions** | Gemini Nano drafts a short first-person reply to questions heard in the transcript, **Automatically** or **When I click "Answer"**. **Smart question detection** lets the model catch questions without a `?`. The AI instructions (system prompt) and an optional **My name** are editable |
+| **✦ Ask AI** | Opens a chat under the transcript. Gemini Nano answers your questions from the current transcript, live or saved, and remembers the last few questions. Enter sends, Shift+Enter adds a new line. The chat is saved with the session (in JSON exports). **Clear** empties it. Very long transcripts are trimmed to the most recent part that fits the model |
 
 ### Export formats
 
+Click **Export ▾** under the transcript and choose a format:
+
 - **TXT**: timestamped lines, with answers shown as `Me:`
 - **SRT**: subtitles
-- **JSON**: the whole session
+- **JSON**: the whole session, including the Ask AI chat
 - **JSONL**: one caption per line, `{session, i, start, end, at, text, confidence}`
 
 `start` and `end` are milliseconds from the start of the session. `at` is the wall-clock time in ISO format. TXT, SRT and Copy follow the current view. JSON and JSONL always include both the original and the translation.

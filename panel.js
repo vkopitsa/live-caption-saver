@@ -174,7 +174,7 @@ async function start() {
       lang: ui.lang.value, onDevice: ui.local.checked,
       startedAt: Date.now(), lines: [],
     };
-    ui.lines.textContent = ''; ui.interim.textContent = '';
+    ui.lines.textContent = ''; ui.interim.textContent = ''; renderChat();
     segStart = null; restartFails = 0; running = true;
     rec = makeRecognizer();
     rec.start(track);
@@ -723,11 +723,128 @@ function download(s, fmt) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
-document.querySelectorAll('.actions [data-fmt]').forEach((b) => b.addEventListener('click', () => download(session, b.dataset.fmt)));
+const exportMenu = $('exportMenu');
+document.querySelectorAll('.actions [data-fmt]').forEach((b) => b.addEventListener('click', () => { exportMenu.open = false; download(session, b.dataset.fmt); }));
 ui.copyBtn.addEventListener('click', async () => {
+  exportMenu.open = false;
   if (!session || !session.lines.length) return say('Nothing to copy yet.');
   await navigator.clipboard.writeText(session.lines.map((l) => lineBody(l, viewMode())).join('\n'));
-  ui.copyBtn.textContent = 'Copied'; setTimeout(() => (ui.copyBtn.textContent = 'Copy'), 1200);
+  say('Copied to clipboard.'); setTimeout(() => say(''), 1500);
+});
+// Close the export menu on a click outside it or on Escape.
+document.addEventListener('click', (e) => { if (exportMenu.open && !exportMenu.contains(e.target)) exportMenu.open = false; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') exportMenu.open = false; });
+
+// ---------- Ask AI: chat about the transcript (Gemini Nano, on-device) ----------
+const CHAT_SYSTEM = 'You answer questions about a transcript of speech captured from a browser tab (a meeting, call, lecture or video). ' +
+  'Base every answer on the transcript. If the transcript does not contain the answer, say so in one sentence; you may then add general knowledge, clearly marked as such. ' +
+  'The transcript comes from automatic speech recognition, so it can have misheard words; read through them. ' +
+  'Be concise and direct. Use short bullet lists for summaries, decisions and action items. Answer in the language of the question.';
+const CHAT_HISTORY_TURNS = 4;
+const chat = { panel: $('chat'), log: $('chatLog'), form: $('chatForm'), input: $('chatInput'), send: $('chatSend'), clear: $('chatClear'), btn: $('chatBtn') };
+let chatLM = null, chatBusy = false;
+
+// Must first be called from a click if the model still needs downloading.
+function ensureChatLM() {
+  if (!('LanguageModel' in self)) return Promise.reject(new Error('The Prompt API (Gemini Nano) is not available in this Chrome.'));
+  if (chatLM) return chatLM;
+  chatLM = (async () => {
+    const opts = { expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
+    if ((await LanguageModel.availability(opts)) === 'unavailable') throw new Error('Gemini Nano is unavailable on this device.');
+    return LanguageModel.create({
+      ...opts,
+      initialPrompts: [{ role: 'system', content: CHAT_SYSTEM }],
+      monitor(m) { m.addEventListener('downloadprogress', (e) => say(`Downloading Gemini Nano… ${Math.round(e.loaded * 100)}%`)); },
+    });
+  })().catch((e) => { chatLM = null; throw e; });
+  return chatLM;
+}
+
+// The most recent part of the transcript that fits in `budget` characters.
+function transcriptText(s, budget) {
+  let out = '';
+  for (let k = s.lines.length - 1; k >= 0; k--) {
+    const row = `[${shortClock(s.lines[k].start)}] ${s.lines[k].text}\n`;
+    if (out.length + row.length > budget) return '(earlier part omitted)\n' + out;
+    out = row + out;
+  }
+  return out;
+}
+
+function chatBubble(cls, text) {
+  const d = document.createElement('div');
+  d.className = cls;
+  d.textContent = text;
+  chat.log.appendChild(d);
+  chat.log.scrollTop = chat.log.scrollHeight;
+  return d;
+}
+function renderChat() {
+  chat.log.textContent = '';
+  for (const m of (session && session.chat) || []) { chatBubble('msgQ', m.q); chatBubble('msgA', m.a); }
+}
+function toggleChat(show = chat.panel.classList.contains('hidden')) {
+  chat.panel.classList.toggle('hidden', !show);
+  chat.btn.setAttribute('aria-expanded', String(show));
+  if (show) {
+    ensureChatLM().then(() => say(''), (e) => say(e.message)); // inside the click, so a model download is allowed
+    renderChat();
+    chat.input.focus();
+  }
+}
+chat.btn.addEventListener('click', () => toggleChat());
+chat.clear.addEventListener('click', () => {
+  if (chatBusy) return;
+  if (session && session.chat) { delete session.chat; schedulePersist(); }
+  renderChat();
+});
+chat.input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); chat.form.requestSubmit(); }
+});
+
+chat.form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const q = chat.input.value.trim();
+  if (!q || chatBusy) return;
+  const s = session;
+  if (!s || !s.lines.length) { say('No transcript yet. Start captioning or open a saved session.'); return; }
+  chatBusy = true; chat.send.disabled = true;
+  chat.input.value = '';
+  chatBubble('msgQ', q);
+  const a = chatBubble('msgA pending', 'Thinking…');
+  let out = '';
+  try {
+    const base = await ensureChatLM();
+    const history = (s.chat || []).slice(-CHAT_HISTORY_TURNS).map((m) => `Q: ${m.q}\nA: ${m.a}`).join('\n\n');
+    // Start with as much transcript as the model's input quota roughly allows; shrink if it is still too long.
+    let budget = Math.max(4000, Math.min(40000, ((base.inputQuota || 6000) - 1500) * 3));
+    for (let tries = 0; ; tries++) {
+      const prompt = `Transcript (times are from the start of the recording):\n"""\n${transcriptText(s, budget)}"""\n\n` +
+        (history ? `Earlier in this chat:\n${history}\n\n` : '') + `Question: ${q}`;
+      const lm = await base.clone();
+      try {
+        out = '';
+        for await (const chunk of lm.promptStreaming(prompt)) { out += chunk; a.textContent = out; a.classList.remove('pending'); chat.log.scrollTop = chat.log.scrollHeight; }
+        break;
+      } catch (err) {
+        if (err.name !== 'QuotaExceededError' || tries >= 3) throw err;
+        budget = Math.floor(budget / 2);
+      } finally { lm.destroy(); }
+    }
+    out = out.trim();
+    a.textContent = out || '(no answer)';
+    if (out) {
+      (s.chat ||= []).push({ q, a: out, model: 'gemini-nano', at: new Date().toISOString() });
+      if (s === session) schedulePersist();
+    }
+  } catch (err) {
+    console.warn('[LCS] chat', err);
+    a.classList.remove('pending'); a.classList.add('err');
+    a.textContent = 'Gemini Nano: ' + err.message;
+  } finally {
+    chatBusy = false; chat.send.disabled = false;
+    chat.input.focus();
+  }
 });
 
 // ---------- history ----------
@@ -746,7 +863,7 @@ async function renderHistory() {
     const load = async () => (await chrome.storage.local.get(m.id))[m.id];
     mk('Open', async () => {
       if (running) return say('Stop recording first.');
-      session = await load(); ui.lines.textContent = ''; session.lines.forEach(renderLine);
+      session = await load(); ui.lines.textContent = ''; session.lines.forEach(renderLine); renderChat();
     });
     mk('TXT', async () => download(await load(), 'txt'));
     mk('SRT', async () => download(await load(), 'srt'));

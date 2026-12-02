@@ -93,14 +93,32 @@
     <div id="interimTr" class="interim trans"></div>
   </section>
 
+  <section id="chat" class="chat hidden" aria-label="Ask AI about the transcript">
+    <div class="chatHead">
+      <strong>Ask AI</strong>
+      <span class="muted">Answers from this transcript · Gemini Nano, on-device</span>
+      <button id="chatClear" class="small" title="Clear this chat">Clear</button>
+    </div>
+    <div id="chatLog" class="chatLog"></div>
+    <form id="chatForm" class="chatForm">
+      <textarea id="chatInput" rows="2" placeholder="Ask about the transcript… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button id="chatSend" type="submit" class="primary">Send</button>
+    </form>
+  </section>
+
   <section class="actions">
-    <span class="muted">Export:</span>
-    <button data-fmt="txt">TXT</button>
-    <button data-fmt="srt">SRT</button>
-    <button data-fmt="json">JSON</button>
-    <button data-fmt="jsonl">JSONL</button>
-    <button id="copyBtn">Copy</button>
+    <details id="exportMenu" class="menu">
+      <summary>Export ▾</summary>
+      <div class="menuList">
+        <button data-fmt="txt">TXT <span class="muted">text with timestamps</span></button>
+        <button data-fmt="srt">SRT <span class="muted">subtitles</span></button>
+        <button data-fmt="json">JSON <span class="muted">whole session</span></button>
+        <button data-fmt="jsonl">JSONL <span class="muted">one line per caption</span></button>
+        <button id="copyBtn">Copy <span class="muted">to clipboard</span></button>
+      </div>
+    </details>
     <button id="trAllBtn" title="Translate lines that have no translation yet (e.g. an older session)">Translate all</button>
+    <button id="chatBtn" class="ai" aria-expanded="false" title="Chat with Gemini Nano about this transcript">✦ Ask AI</button>
   </section>
 
   <details id="historyBox">

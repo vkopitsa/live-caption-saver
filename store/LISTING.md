@@ -37,6 +37,7 @@ FEATURES
 • Auto punctuation and custom word fixes ("heard => correct").
 • On-device translation of every line with Chrome's built-in Translator.
 • Optional on-device question answering with Gemini Nano: draft short replies to questions heard in a call.
+• Ask AI: chat with Gemini Nano about the transcript. Ask for a summary, decisions or action items, all on-device.
 • 11 speech languages: English (US/UK), Spanish, French, German, Italian, Portuguese, Japanese, Korean, Chinese and Hindi.
 
 HOW TO USE
@@ -111,6 +112,6 @@ Certify all three:
 1. Open any tab with speech audio (e.g. a YouTube talk).
 2. Click the toolbar icon. The side panel opens.
 3. Click "Download speech model" (first run only), then "Start".
-4. Captions appear in the panel. Click "Stop"; the session appears under "Saved sessions". Use TXT/SRT/JSON to export.
+4. Captions appear in the panel. Click "Stop"; the session appears under "Saved sessions". Use "Export ▾" to download TXT/SRT/JSON. Click "✦ Ask AI" to chat about the transcript (needs Gemini Nano in Chrome).
 No account or login is needed.
 ```
