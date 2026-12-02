@@ -7,7 +7,7 @@ const $ = (id) => document.getElementById(id);
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 const ui = {
-  status: $('status'), lang: $('lang'), local: $('local'), model: $('model'), modelText: $('modelText'),
+  lang: $('lang'), local: $('local'), model: $('model'), modelText: $('modelText'),
   installBtn: $('installBtn'), startBtn: $('startBtn'), stopBtn: $('stopBtn'),
   lines: $('lines'), interim: $('interim'), copyBtn: $('copyBtn'),
   history: $('history'), msg: $('msg'), punct: $('punct'), autoScroll: $('autoScroll'), fixes: $('fixes'),
@@ -34,7 +34,12 @@ function clock(ms, sep = '.') {
   return `${pad(h)}:${pad(m)}:${pad(s)}${sep}${pad(ms % 1000, 3)}`;
 }
 const shortClock = (ms) => clock(ms).slice(0, 8);
-function setStatus(text, on) { ui.status.textContent = text; ui.status.classList.toggle('on', !!on); }
+// The recording status lives on the Start button: "● Recording" while running, "Start" otherwise.
+function setStatus(text, on) {
+  ui.startBtn.textContent = on ? text : 'Start';
+  ui.startBtn.classList.toggle('recording', !!on);
+  ui.startBtn.title = on ? 'Recording this tab. Click Stop to finish.' : 'Start captioning this tab';
+}
 const safeName = (s) => (s || 'captions').replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'captions';
 
 // ---------- model availability / install ----------

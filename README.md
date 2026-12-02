@@ -14,15 +14,15 @@ Live Caption in Chrome shows captions and then they are gone. This extension kee
 
 ## Screenshots
 
-**Captioning a video with live Spanish translation and suggested answers** (red "Me" lines are Gemini Nano's replies to questions it heard):
+**Captioning a video with live Chinese translation and suggested answers** (red "Me" lines are Gemini Nano's replies to questions it heard):
 
-![Captions with Spanish translation and AI answers](docs/screenshots/translation-answers.webp)
+![Captions with Chinese translation and AI answers](docs/screenshots/translation-answers.webp)
 
-**On-device translation to Chinese:**
+**AI instruction templates:** pick how replies should sound and which lines need a reply:
 
-![Captions translated to Chinese](docs/screenshots/translation-chinese.webp)
+![AI instruction templates](docs/screenshots/templates.webp)
 
-**Settings panel before the first run:**
+**Settings panel:**
 
 ![Settings panel](docs/screenshots/settings.webp)
 

@@ -55,8 +55,8 @@ Open source (MIT): https://github.com/vkopitsa/live-caption-saver
 **Graphic assets:**
 - Store icon 128×128: `icons/128.png` (the manifest icon; the 128 icon should have about 16 px of transparent padding).
 - Screenshots, 1280×800 PNG, ready to upload in this order:
-  1. `store/screenshots/translation-answers.png`: captions, Spanish translation and AI answers
-  2. `store/screenshots/translation-chinese.png`: on-device translation to Chinese
+  1. `store/screenshots/translation-answers.png`: captions, Chinese translation and AI answers
+  2. `store/screenshots/templates.png`: AI instruction templates
   3. `store/screenshots/settings.png`: settings panel
 - Still to make: small promo tile 440×280 (optional but recommended).
 
