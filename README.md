@@ -1,5 +1,7 @@
 # Live Caption Saver
 
+**[Get it from the Chrome Web Store](https://chromewebstore.google.com/detail/live-caption-saver/gkgboggkjpccpdlhnamgmkldlaighhfg)**
+
 A Chrome extension that captions the audio of any tab with Chrome's **on-device** speech recognition and saves every line, so you can search, export, translate or get answers from it later.
 
 Live Caption in Chrome shows captions and then they are gone. This extension keeps them.
@@ -36,7 +38,7 @@ Live Caption in Chrome shows captions and then they are gone. This extension kee
 
 ### From the Chrome Web Store
 
-_Coming soon._
+[**Install Live Caption Saver**](https://chromewebstore.google.com/detail/live-caption-saver/gkgboggkjpccpdlhnamgmkldlaighhfg), then pin it to the toolbar.
 
 ### From source
 
